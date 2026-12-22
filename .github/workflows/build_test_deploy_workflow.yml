@@ -16,9 +16,9 @@ permissions:
   pages: write
   id-token: write
 
-# Prevents concurrent deployments to GitHub Pages
+# Prevents concurrent deployments to GitHub Pages, without PR runs cancelling each other or a deployment
 concurrency:
-  group: 'pages'
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
