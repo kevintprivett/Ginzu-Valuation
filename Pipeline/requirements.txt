@@ -1,7 +1,7 @@
 annotated-types==0.7.0
 asttokens==3.0.1
 beautifulsoup4==4.14.3
-certifi==2025.11.12
+certifi==2026.10.19
 charset-normalizer==3.4.4
 comm==0.2.3
 debugpy==1.8.17
@@ -37,12 +37,12 @@ pytz==2025.2
 pyzmq==27.1.0
 requests==2.33.0
 six==1.17.0
-soupsieve==2.8.4
+soupsieve==2.9
 stack-data==0.6.3
-tornado==6.5.7
+tornado==6.5.9
 traitlets==5.14.3
 typing-inspection==0.4.2
 typing_extensions==4.15.0
 tzdata==2025.2
-urllib3==2.7.0
+urllib3==2.8.0
 wcwidth==0.2.14
