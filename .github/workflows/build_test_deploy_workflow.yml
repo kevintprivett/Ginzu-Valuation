@@ -16,9 +16,9 @@ permissions:
   pages: write
   id-token: write
 
-# Prevents concurrent deployments to GitHub Pages
+# Prevents concurrent deployments to GitHub Pages, without PR runs cancelling each other or a deployment
 concurrency:
-  group: 'pages'
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -38,10 +38,6 @@ jobs:
       - name: Install dependencies
         working-directory: ./FrontEnd
         run: npm ci
-
-      - name: Security audit
-        working-directory: ./FrontEnd
-        run: npm audit --audit-level=high --omit==dev
 
       - name: format check
         working-directory: ./FrontEnd
@@ -87,10 +83,6 @@ jobs:
       - name: Install dependencies
         working-directory: ./BackEnd
         run: npm ci
-
-      - name: Security audit
-        working-directory: ./BackEnd
-        run: npm audit --audit-level=high --omit==dev
 
       - name: format check
         working-directory: ./BackEnd

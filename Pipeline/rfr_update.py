@@ -108,6 +108,7 @@ else:
         logging.debug('writing updated marketData.json')
         with open('../FrontEnd/src/utils/marketData.json', 'w') as f:
             json.dump(market_data, f, indent=2)
+            f.write('\n')  # Prettier fails CI without a final newline
 
         logging.info("marketData.json updated successfully.")
 

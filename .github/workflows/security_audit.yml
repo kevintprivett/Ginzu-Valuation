@@ -24,10 +24,13 @@ jobs:
         run: npm ci
       - name: Security audit - FrontEnd
         working-directory: ./FrontEnd
-        run: npm audit --audit-level=high --omit==dev
+        run: npm audit --audit-level=high --omit=dev
+      # Audit the BackEnd even when the FrontEnd audit fails
       - name: Install dependencies - BackEnd
+        if: ${{ !cancelled() }}
         working-directory: ./BackEnd
         run: npm ci
       - name: Security audit - BackEnd
+        if: ${{ !cancelled() }}
         working-directory: ./BackEnd
-        run: npm audit --audit-level=high --omit==dev
+        run: npm audit --audit-level=high --omit=dev
