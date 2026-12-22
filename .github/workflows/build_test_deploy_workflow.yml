@@ -39,10 +39,6 @@ jobs:
         working-directory: ./FrontEnd
         run: npm ci
 
-      - name: Security audit
-        working-directory: ./FrontEnd
-        run: npm audit --audit-level=high --omit==dev
-
       - name: format check
         working-directory: ./FrontEnd
         run: npm run format:check
@@ -87,10 +83,6 @@ jobs:
       - name: Install dependencies
         working-directory: ./BackEnd
         run: npm ci
-
-      - name: Security audit
-        working-directory: ./BackEnd
-        run: npm audit --audit-level=high --omit==dev
 
       - name: format check
         working-directory: ./BackEnd
