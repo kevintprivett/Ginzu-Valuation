@@ -73,7 +73,7 @@ logging.info(f'extracted rfr {rfr}')
 if "--sqlite" in sys.argv[1:]:
     try:
         # Use a context manager to handle connection and transactions
-        with sqlite3.connect('../BackEnd/ginzu.db') as connection:
+        with sqlite3.connect('file:../BackEnd/data/ginzu.db?mode=rw', uri=True) as connection:
             cursor = connection.cursor()
 
             # Insert a row of data

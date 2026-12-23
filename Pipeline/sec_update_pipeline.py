@@ -17,7 +17,7 @@ from sec_models import Ticker, QuarterlyYearly
 import sec_utils
 
 REPO_DIR = Path(__file__).resolve().parent.parent
-DB_FILE = REPO_DIR / 'BackEnd' / 'ginzu.db'
+DB_FILE = REPO_DIR / 'BackEnd' / 'data' / 'ginzu.db'
 COMPANY_FACTS_URL = 'https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip'
 TICKER_FILE = REPO_DIR / 'common' / 'ticker.txt'
 TICKER_INDUSTRY_FILE = REPO_DIR / 'common' / 'ticker_industry_map.json'
@@ -688,7 +688,7 @@ def main():
 
         with (
             zipfile.ZipFile(io.BytesIO(cf_zip_bytes)) as zf,
-            sqlite3.connect(DB_FILE) as connection
+            sqlite3.connect(f'{DB_FILE.as_uri()}?mode=rw', uri=True) as connection
         ):
             connection.execute("PRAGMA journal_mode=WAL")
             connection.execute("PRAGMA synchronous=NORMAL")

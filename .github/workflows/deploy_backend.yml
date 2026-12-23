@@ -17,7 +17,13 @@ jobs:
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_PRIVATE_KEY }}
           script: |
+            set -e
             cd /opt/Ginzu-Valuation
+            # Checked before the pull, so a refused deploy changes nothing
+            if [ ! -s BackEnd/data/ginzu.db ]; then
+              echo "BackEnd/data/ginzu.db is missing or empty. Put the database there first."
+              exit 1
+            fi
             git pull origin main
             cd ./BackEnd
             sudo docker compose down

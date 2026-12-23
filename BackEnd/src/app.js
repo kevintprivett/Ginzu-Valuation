@@ -4,7 +4,7 @@ import compression from 'compression';
 import cors from 'cors';
 import helmet from 'helmet';
 
-import { getRfr, getTicker } from './services/DatabaseService.js';
+import { closeDb, getRfr, getTicker } from './services/DatabaseService.js';
 import { loadTickerMap } from './utils/loadTickers.js';
 import logger from './services/LoggerService.js';
 
@@ -40,7 +40,7 @@ const updateTickerMap = async () => {
 
 updateTickerMap();
 // runs every 4 hours, doesn't run immediately
-setInterval(updateTickerMap, 1000 * 60 * 60 * 4);
+const tickerMapTimer = setInterval(updateTickerMap, 1000 * 60 * 60 * 4);
 
 app.get('/', (req, res) => {
   res.send('Hello, World!');
@@ -94,9 +94,16 @@ const server = app.listen(PORT, () => {
   logger.info(`Server is running on http://localhost:${PORT}`);
 });
 
-process.on('SIGINT', () => {
-  logger.debug('SIGTERM signal received: closing server');
+const shutdown = (signal) => {
+  logger.info('%s received: closing server', signal);
+  clearInterval(tickerMapTimer);
   server.close(() => {
-    logger.debug('Server closed');
+    closeDb();
+    logger.info('Server closed');
   });
-});
+  // don't let a slow client hold the server open until Docker kills it
+  setTimeout(() => server.closeAllConnections(), 5000).unref();
+};
+
+process.once('SIGTERM', shutdown);
+process.once('SIGINT', shutdown);
