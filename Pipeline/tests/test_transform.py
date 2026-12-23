@@ -8,6 +8,7 @@ from sec_fixtures import (
     COST,
     DOWNLOADED,
     GOOG,
+    JPM,
     META,
     SCCO,
     SWX,
@@ -21,9 +22,14 @@ def transform(raw_data, today=DOWNLOADED):
     return sec_update_pipeline.transform(raw_data, today=today)
 
 
-@pytest.mark.parametrize('cik', [GOOG, TSLA])
-def test_third_quarter_company_is_three_quarters_past_its_10k(cik):
-    assert transform(company_facts(cik)).years10k == 0.75
+def test_company_without_supported_revenue_is_refused():
+    with pytest.raises(Exception, match='No Revenue found'):
+        transform(company_facts(JPM))
+
+
+@pytest.mark.parametrize('cik, years', [(GOOG, 0.75), (TSLA, 0.75), (COST, 0.25)])
+def test_years_since_the_last_10k(cik, years):
+    assert transform(company_facts(cik)).years10k == years
 
 
 # Total stockholders' equity, debt including operating leases, and cash including
