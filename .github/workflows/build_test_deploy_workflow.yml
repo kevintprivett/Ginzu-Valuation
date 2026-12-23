@@ -92,6 +92,27 @@ jobs:
         working-directory: ./BackEnd
         run: npm run lint
 
+  test-pipeline:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12.x'
+          cache: 'pip'
+          cache-dependency-path: './Pipeline/requirements*.txt'
+
+      - name: Install dependencies
+        working-directory: ./Pipeline
+        run: pip install -r requirements-dev.txt
+
+      - name: Unit testing
+        working-directory: ./Pipeline
+        run: python -m pytest
+
   deploy:
     needs: build-and-test
     if: github.event_name == 'push'

@@ -1,0 +1,106 @@
+from datetime import date
+
+import pytest
+
+import sec_update_pipeline
+from sec_fixtures import (
+    AAPL,
+    COST,
+    DOWNLOADED,
+    GOOG,
+    META,
+    SCCO,
+    SWX,
+    TSLA,
+    company_facts,
+    company_facts_filed_by,
+)
+
+
+def transform(raw_data, today=DOWNLOADED):
+    return sec_update_pipeline.transform(raw_data, today=today)
+
+
+@pytest.mark.parametrize('cik', [GOOG, TSLA])
+def test_third_quarter_company_is_three_quarters_past_its_10k(cik):
+    assert transform(company_facts(cik)).years10k == 0.75
+
+
+# Total stockholders' equity, debt including operating leases, and cash including
+# marketable securities, in millions, from the balance sheet and debt note of each
+# company's 10-Q for the quarter ended 2026-09-30
+def test_goog_balance_sheet_matches_its_latest_10q():
+    goog = transform(company_facts(GOOG))
+
+    assert goog.equity.Q10 == 677_549
+    assert goog.debt.Q10 == 1_016 + 125_102 + 3_693 + 16_815
+    assert goog.cash.Q10 == 56_334 + 208_764
+
+
+def test_tsla_balance_sheet_matches_its_latest_10q():
+    tsla = transform(company_facts(TSLA))
+
+    assert tsla.equity.Q10 == 89_289
+    assert tsla.debt.Q10 == 1_311 + 7_956 + 1_075 + 5_847
+    assert tsla.cash.Q10 == 17_853 + 27_594
+
+
+def test_quarters_are_counted_when_only_total_profit_is_reported_quarterly():
+    # Southern Copper's 10-Qs tag net income as ProfitLoss, not NetIncomeLoss
+    assert transform(company_facts(SCCO)).years10k == 0.75
+
+
+def test_trailing_twelve_months_are_not_mistaken_for_a_fiscal_year():
+    # Southwest Gas repeated its last twelve months in each 10-Q until late 2023
+    as_of_third_quarter = company_facts_filed_by(SWX, '2023-11-08')
+
+    assert transform(as_of_third_quarter, today=date(2023, 11, 8)).years10k == 0.75
+
+
+def test_tax_rate_is_not_taken_from_a_partial_year():
+    # Meta's latest rate is 2% for nine months; its last full year was 29.6%
+    assert transform(company_facts(META)).taxRateEffective == pytest.approx(29.6)
+
+
+def test_costco_is_one_quarter_past_its_10k():
+    # Costco has 12 and 16 week quarters, so the SEC can't place them all in a
+    # calendar quarter
+    cost = transform(company_facts(COST))
+
+    assert cost.years10k == 0.25
+    assert cost.revenues.K10 == 303_154
+    assert cost.equity.Q10 == 23_866
+
+
+def test_company_whose_10k_is_its_latest_report_is_compared_to_the_year_before():
+    aapl = transform(company_facts(AAPL))
+
+    assert aapl.years10k == 1
+    assert (aapl.revenues.K10, aapl.revenues.Q10) == (416_161, 478_834)
+    assert (aapl.equity.K10, aapl.equity.Q10) == (73_733, 112_093)
+
+
+def test_trailing_twelve_months_replace_last_years_quarters_with_this_years():
+    # Alphabet's 10-K, plus the first nine months of 2026, less those of 2025
+    goog = transform(company_facts(GOOG))
+
+    assert goog.revenues.K10 == 402_836
+    assert goog.revenues.Q10 == 402_836 + 357_269 - 289_007
+
+
+def test_company_more_than_three_quarters_past_its_10k_is_refused():
+    missing_10k = company_facts(GOOG)
+    for metric in missing_10k['facts']['us-gaap'].values():
+        for unit, entries in metric['units'].items():
+            metric['units'][unit] = [
+                e for e in entries
+                if not (e.get('start') == '2025-01-01' and e['end'] == '2025-12-31')
+            ]
+
+    with pytest.raises(ValueError, match='7 quarters since the last annual report'):
+        transform(missing_10k)
+
+
+def test_company_that_stopped_reporting_is_refused():
+    with pytest.raises(ValueError, match='No annual report since'):
+        transform(company_facts(GOOG), today=date(2029, 1, 1))
