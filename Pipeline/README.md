@@ -19,3 +19,13 @@ entry accordingly.
 Always test these to ensure that proper permissions are set for your scripts.
 
 Also ensure that the shell scripts are using the correct directory location.
+
+### Tests
+
+The tests run the SEC pipeline on real SEC responses saved in `tests/fixtures`, so
+they don't need a `.env` or a network connection.
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
