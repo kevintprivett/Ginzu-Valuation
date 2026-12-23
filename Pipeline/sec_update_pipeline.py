@@ -6,7 +6,7 @@ import sys
 import sqlite3
 import io
 import zipfile
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 import argparse
 
@@ -123,7 +123,7 @@ def recent_transform(raw_data, periods):
         logger.debug("No valid records found, defaulting to zero")
         return 0
 
-    return max(records, key=lambda e: e.end).val
+    return records[0].val
 
 """
 Extracts the most recent n entries of yearly data.
@@ -141,9 +141,11 @@ Returns:
 def n_years_transform(raw_data, years, periods):
     records = sec_utils.annual_records(sec_utils.parse_records(raw_data))
 
+    # half a year of slack, because 52 and 53 week years end on different days
+    max_age = timedelta(days=365 * (years - 0.5))
+
     return [
-        e.val for e in records
-        if e.end.year > periods.year_end.year - years
+        e.val for e in records if periods.year_end - e.end < max_age
     ][:years]
 
 """
@@ -258,8 +260,13 @@ def transform(raw_data, today=None):
 
         if rev_year != 0 and rev_quarter != 0:
             break
-    
-    if rev_year == 0 or rev_quarter == 0:
+    else:
+        rev_year, rev_quarter = sec_utils.calculate_ttm_after_metric_change(
+            [sec_utils.parse_records(get_metric(raw_data, e)) for e in rev_try],
+            periods
+        )
+
+    if not rev_year or not rev_quarter:
         raise Exception("No Revenue found, cannot process")
 
     # final numbers should be in millions
@@ -559,8 +566,8 @@ def facts_file_name(cik):
 """
 Transforms and loads every company in the SEC zip that has a ticker.
 
-A company that can't be processed is removed from the db, because its old data
-can't be trusted either. All changes are committed together at the end.
+A company that wasn't published is removed from the db, because its old data can't
+be trusted either. All changes are committed together at the end.
 
 Args:
     zf: ZipFile of company facts
@@ -572,12 +579,15 @@ Returns:
         the reason that each of the others was not
 
 Raises:
-    RuntimeError: if no company could be published. The db is left as it was.
+    RuntimeError: if no company could be published, or if more than half would be
+        removed. That is more likely to be a change in the SEC data than real. The
+        db is left as it was.
 """
 def publish(zf, connection, today=None):
     cursor = connection.cursor()
     names = set(zf.namelist())
-    successes = 0
+    old_ciks = {row[0] for row in cursor.execute("SELECT cik FROM tickers;")}
+    published = set()
     errors = {}
 
     try:
@@ -596,21 +606,37 @@ def publish(zf, connection, today=None):
                 logger.error('Error with transform step - cik: %s', zf_cik)
                 logger.error('Transform step error: %s', e)
                 errors[zf_cik] = str(e)
-                cursor.execute("DELETE FROM tickers WHERE cik = ?;", (int(cik),))
                 continue
 
             load(ticker, cursor)
-            successes += 1
+            published.add(int(cik))
 
-        if successes == 0:
+        if not published:
             raise RuntimeError("No company could be published")
+
+        remove_unpublished(published, old_ciks, cursor)
 
         connection.commit()
     except Exception:
         connection.rollback()
         raise
 
-    return successes, errors
+    return len(published), errors
+
+def remove_unpublished(published, old_ciks, cursor):
+    removed = old_ciks - published
+
+    if len(removed) > len(old_ciks) / 2:
+        raise RuntimeError(
+            f"Only {len(old_ciks) - len(removed)} of {len(old_ciks)} companies in the db "
+            "could be published again"
+        )
+
+    cursor.executemany(
+        "DELETE FROM tickers WHERE cik = ?;",
+        [(cik,) for cik in removed]
+    )
+    logger.info("Removed: %s", len(removed))
 
 """
 ETL Pipeline to process full sec data daily and update sqlite db with latest financial info.

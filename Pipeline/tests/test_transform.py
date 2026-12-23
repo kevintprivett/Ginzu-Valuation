@@ -57,6 +57,24 @@ def test_trailing_twelve_months_are_not_mistaken_for_a_fiscal_year():
     assert transform(as_of_third_quarter, today=date(2023, 11, 8)).years10k == 0.75
 
 
+def test_new_filer_with_only_trailing_twelve_months_is_refused():
+    # Southwest Gas moved to a new CIK in 2017. Until its first 10-K, the only
+    # twelve month periods there were trailing ones
+    first_year = company_facts_filed_by(SWX, '2017-11-08')
+
+    with pytest.raises(ValueError, match='No annual net income found'):
+        transform(first_year, today=date(2017, 11, 8))
+
+
+def test_revenue_is_found_when_a_company_changes_metric_after_its_10k():
+    # Alphabet's 2024 10-K has RevenueFromContractWithCustomerExcludingAssessedTax,
+    # and its 2025 10-Qs have Revenues
+    goog = transform(company_facts_filed_by(GOOG, '2025-10-30'), today=date(2025, 10, 30))
+
+    assert goog.revenues.K10 == 350_018
+    assert goog.revenues.Q10 == 350_018 + 289_007 - 253_549
+
+
 def test_tax_rate_is_not_taken_from_a_partial_year():
     # Meta's latest rate is 2% for nine months; its last full year was 29.6%
     assert transform(company_facts(META)).taxRateEffective == pytest.approx(29.6)

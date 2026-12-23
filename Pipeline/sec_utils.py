@@ -1,7 +1,6 @@
 import logging
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Optional
 
 from sec_models import SecRecord
 
@@ -40,7 +39,10 @@ def is_near(a, b):
     return abs(a - b) <= TOLERANCE
 
 def one_year_before(day):
-    return day - timedelta(days=365)
+    try:
+        return day.replace(year=day.year - 1)
+    except ValueError: # February 29
+        return day - timedelta(days=366)
 
 """
 Parses raw SEC entries, keeping one record for each period. Periodic reports win
@@ -74,15 +76,23 @@ def parse_records(raw_data):
         reverse=True
     )
 
+"""
+Checks if two periods share days, ignoring the few that 52 and 53 week years can.
+"""
 def overlaps(a, b):
     return min(a.end, b.end) - max(a.start, b.start) > TOLERANCE
+
+def starts_inside(part, year):
+    return year.start + TOLERANCE < part.start < year.end - TOLERANCE
 
 """
 Finds the full fiscal years in a list of records, by their dates.
 
 Some companies also report the last twelve months in each 10-Q, or calendar years
 in their proxy statement. Those are as long as a fiscal year, but overlap one that
-is confirmed by a year to date period starting on the same day.
+is confirmed by a year to date period starting on the same day. A new company may
+have no confirmed year yet, but a year to date starts partway through its last
+twelve months.
 
 Args:
     records: list of SecRecords, latest end date first
@@ -92,15 +102,19 @@ Returns:
 """
 def annual_records(records):
     years = [e for e in records if e.days in ANNUAL_DAYS]
-    starts = [e.start for e in records if e.days in YEAR_TO_DATE_DAYS]
+    years_to_date = [e for e in records if e.days in YEAR_TO_DATE_DAYS]
 
     confirmed = [
-        e for e in years if any(is_near(e.start, start) for start in starts)
+        e for e in years
+        if any(is_near(e.start, part.start) for part in years_to_date)
     ]
 
     return [
         e for e in years
-        if e in confirmed or not any(overlaps(e, year) for year in confirmed)
+        if e in confirmed or not (
+            any(overlaps(e, year) for year in confirmed)
+            or any(starts_inside(part, e) for part in years_to_date)
+        )
     ]
 
 """
@@ -185,21 +199,62 @@ def calculate_ttm(records, periods):
         )
         return previous_year, last_year
 
-    this_year_to_date = value_for_period(
-        records,
-        periods.year_end + timedelta(days=1),
-        periods.latest_end
-    )
-    last_year_to_date = value_for_period(
-        records,
-        periods.year_start,
-        one_year_before(periods.latest_end)
-    )
+    this_year_to_date, last_year_to_date = year_to_date_values(records, periods)
 
     if None in (last_year, this_year_to_date, last_year_to_date):
         return last_year, None
 
     return last_year, last_year + this_year_to_date - last_year_to_date
+
+"""
+Reads an income statement item for this year to date and the same part of last year.
+
+Returns:
+    (this_year, last_year): None for a value that was not reported.
+"""
+def year_to_date_values(records, periods):
+    return (
+        value_for_period(
+            records,
+            periods.year_end + timedelta(days=1),
+            periods.latest_end
+        ),
+        value_for_period(
+            records,
+            periods.year_start,
+            one_year_before(periods.latest_end)
+        )
+    )
+
+"""
+Calculates the trailing twelve months for a company that changed metrics after its
+10-K. Only combines two metrics that agree on the same part of last year.
+
+Args:
+    metrics: list with the SecRecords of each metric, in order of preference
+    periods: FiscalPeriods of the company
+
+Returns:
+    (year, ttm), or (None, None) if no two metrics can be combined
+"""
+def calculate_ttm_after_metric_change(metrics, periods):
+    if periods.quarters_since_10k == 0:
+        return None, None
+
+    for old in metrics:
+        last_year = value_for_period(old, periods.year_start, periods.year_end)
+        _, old_part = year_to_date_values(old, periods)
+
+        if last_year is None or old_part is None:
+            continue
+
+        for new in metrics:
+            this_part, last_part = year_to_date_values(new, periods)
+
+            if None not in (this_part, last_part) and old_part == last_part:
+                return last_year, last_year + this_part - last_part
+
+    return None, None
 
 """
 Reads a balance sheet item at the last fiscal year end and at the latest report.

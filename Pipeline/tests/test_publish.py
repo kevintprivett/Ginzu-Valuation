@@ -9,6 +9,7 @@ from sec_fixtures import (
     DOWNLOADED,
     GOOG,
     JPM,
+    SCCO,
     TSLA,
     XOM,
     XOM_BEFORE_REORGANIZATION,
@@ -58,6 +59,7 @@ def test_publishes_each_company_under_its_own_cik(db):
 def test_refused_company_is_removed_and_the_others_are_still_published(db):
     # JPMorgan can't be published: it doesn't report revenue in a supported metric
     add_old_row(db, JPM)
+    add_old_row(db, GOOG)
 
     successes, errors = publish(sec_zip(GOOG, JPM, TSLA), db, today=DOWNLOADED)
 
@@ -73,6 +75,26 @@ def test_nothing_changes_when_no_company_can_be_published(db):
         publish(sec_zip(JPM), db, today=DOWNLOADED)
 
     assert set(published(db)) == {JPM}
+
+
+def test_company_missing_from_the_sec_data_is_removed(db):
+    add_old_row(db, JPM)
+    add_old_row(db, GOOG)
+
+    publish(sec_zip(GOOG, TSLA), db, today=DOWNLOADED)
+
+    assert set(published(db)) == {GOOG, TSLA}
+
+
+def test_nothing_changes_when_most_companies_would_be_removed(db):
+    old_ciks = {GOOG, SCCO, XOM_BEFORE_REORGANIZATION}
+    for cik in old_ciks:
+        add_old_row(db, cik)
+
+    with pytest.raises(RuntimeError, match='1 of 3'):
+        publish(sec_zip(GOOG), db, today=DOWNLOADED)
+
+    assert set(published(db)) == old_ciks
 
 
 def test_company_that_moved_to_a_new_cik_keeps_its_history(db):
