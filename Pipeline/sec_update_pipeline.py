@@ -7,6 +7,7 @@ import sqlite3
 import io
 import zipfile
 from datetime import date
+from pathlib import Path
 import argparse
 
 import requests
@@ -16,32 +17,11 @@ from dotenv import load_dotenv
 from sec_models import SecRecord, Ticker, QuarterlyYearly
 import sec_utils
 
-parser = argparse.ArgumentParser()
-
-parser.add_argument("--debug", action="store_true", help="Logger Debug Mode")
-
-args = parser.parse_args()
-
-load_dotenv()
-
-LOG_FILE = os.getenv('SEC_LOG')
-SUMMARY_FILE = os.getenv('SEC_SUMMARY_LOG')
-ERROR_FILE = os.getenv('SEC_ERROR_LOG')
-DB_FILE = '../BackEnd/ginzu.db'
+REPO_DIR = Path(__file__).resolve().parent.parent
+DB_FILE = REPO_DIR / 'BackEnd' / 'ginzu.db'
 COMPANY_FACTS_URL = 'https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip'
-TICKER_FILE = '../common/ticker.txt'
-TICKER_INDUSTRY_FILE = '../common/ticker_industry_map.json'
-
-USER_AGENT = os.getenv('USER_AGENT')
-
-logging.basicConfig(
-    level=logging.DEBUG if args.debug else logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(funcName)s:%(lineno)s - %(message)s',
-    handlers=[
-        logging.FileHandler(LOG_FILE),
-        logging.StreamHandler(sys.stdout)
-    ]
-)
+TICKER_FILE = REPO_DIR / 'common' / 'ticker.txt'
+TICKER_INDUSTRY_FILE = REPO_DIR / 'common' / 'ticker_industry_map.json'
 
 logger = logging.getLogger(__name__)
 
@@ -671,13 +651,28 @@ Pipeline will
         - Load these Ticker objects into SQLite db
 """
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--debug", action="store_true", help="Logger Debug Mode")
+    args = parser.parse_args()
+
+    load_dotenv()
+
+    logging.basicConfig(
+        level=logging.DEBUG if args.debug else logging.INFO,
+        format='%(asctime)s - %(levelname)s - %(funcName)s:%(lineno)s - %(message)s',
+        handlers=[
+            logging.FileHandler(os.getenv('SEC_LOG')),
+            logging.StreamHandler(sys.stdout)
+        ]
+    )
+
     try:
         # SEC is freely available, requires a User-Agent header to declare who
         # is accessing the data
         cf_response = requests.get(
             COMPANY_FACTS_URL,
             headers={
-                'User-Agent': USER_AGENT,
+                'User-Agent': os.getenv('USER_AGENT'),
                 'Accept-Encoding': 'gzip, deflate',
                 'Host': 'www.sec.gov'
             }
@@ -734,12 +729,12 @@ def main():
     logger.info("Successes: %s", successes)
     logger.info("Errors: %s", len(errors))
 
-    with open(ERROR_FILE, 'w') as f:
+    with open(os.getenv('SEC_ERROR_LOG'), 'w') as f:
         json.dump(errors, f)
-        logger.info("Errors saved to %s", ERROR_FILE)
+        logger.info("Errors saved to %s", os.getenv('SEC_ERROR_LOG'))
 
     # TODO: append to a special log file that reports success and error count
-    with open(SUMMARY_FILE, 'a') as f:
+    with open(os.getenv('SEC_SUMMARY_LOG'), 'a') as f:
         f.write(f"Date: {date.today().strftime("%Y-%m-%d")}\n")
         f.write(f"Successes: {successes}\n")
         f.write(f"Errors: {len(errors)}\n")
