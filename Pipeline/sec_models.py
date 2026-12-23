@@ -49,23 +49,22 @@ class Ticker(BaseModel):
     # debtMaturity: float = 0.0
 
 """
-Model for source record from SEC, ignoring irrelevant fields
+Model for source record from SEC, ignoring irrelevant fields.
+
+The SEC's fy, fp and frame are left out on purpose: they describe the filing
+rather than the period, and are null or missing on many valid records.
 """
 class SecRecord(BaseModel):
     model_config = {
         "extra": "ignore"
     }
 
-    end: date # for sorting
+    start: Optional[date] = None # balance sheet items have no start
+    end: date
     val: float
-    frame: str
-    fy: int
-    fp: str
     form: str
+    filed: date
 
-    @field_validator('fy', mode='before')
-    @classmethod
-    def fy_validator(cls, v):
-        if v is None:
-            raise ValueError('fy cannot be None')
-        return v
+    @property
+    def days(self):
+        return (self.end - self.start).days + 1 if self.start else 0

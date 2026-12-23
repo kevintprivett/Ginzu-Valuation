@@ -29,3 +29,8 @@ they don't need a `.env` or a network connection.
 pip install -r requirements-dev.txt
 python -m pytest
 ```
+
+### Companies that move to a new CIK
+
+After a reorganization, a company can start filing under a new CIK. Add the old and
+new CIKs to `MOVED_CIKS` in `sec_update_pipeline.py` to keep its history.

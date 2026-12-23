@@ -1,7 +1,99 @@
+from datetime import date
+
 import pytest
 
-from sec_fixtures import AAPL, COST, GOOG, JPM, TSLA, company_facts
-from sec_update_pipeline import transform
+import sec_update_pipeline
+from sec_fixtures import (
+    AAPL,
+    COST,
+    DOWNLOADED,
+    GOOG,
+    JPM,
+    META,
+    SCCO,
+    SWX,
+    TSLA,
+    company_facts,
+    company_facts_filed_by,
+)
+
+
+def transform(raw_data, today=DOWNLOADED):
+    return sec_update_pipeline.transform(raw_data, today=today)
+
+
+def test_company_without_supported_revenue_is_refused():
+    with pytest.raises(Exception, match='No Revenue found'):
+        transform(company_facts(JPM))
+
+
+@pytest.mark.parametrize('cik, years', [(GOOG, 0.75), (TSLA, 0.75), (COST, 0.25)])
+def test_years_since_the_last_10k(cik, years):
+    assert transform(company_facts(cik)).years10k == years
+
+
+# Total stockholders' equity, debt including operating leases, and cash including
+# marketable securities, in millions, from the balance sheet and debt note of each
+# company's 10-Q for the quarter ended 2026-09-30
+def test_goog_balance_sheet_matches_its_latest_10q():
+    goog = transform(company_facts(GOOG))
+
+    assert goog.equity.Q10 == 677_549
+    assert goog.debt.Q10 == 1_016 + 125_102 + 3_693 + 16_815
+    assert goog.cash.Q10 == 56_334 + 208_764
+
+
+def test_tsla_balance_sheet_matches_its_latest_10q():
+    tsla = transform(company_facts(TSLA))
+
+    assert tsla.equity.Q10 == 89_289
+    assert tsla.debt.Q10 == 1_311 + 7_956 + 1_075 + 5_847
+    assert tsla.cash.Q10 == 17_853 + 27_594
+
+
+def test_quarters_are_counted_when_only_total_profit_is_reported_quarterly():
+    # Southern Copper's 10-Qs tag net income as ProfitLoss, not NetIncomeLoss
+    assert transform(company_facts(SCCO)).years10k == 0.75
+
+
+def test_trailing_twelve_months_are_not_mistaken_for_a_fiscal_year():
+    # Southwest Gas repeated its last twelve months in each 10-Q until late 2023
+    as_of_third_quarter = company_facts_filed_by(SWX, '2023-11-08')
+
+    assert transform(as_of_third_quarter, today=date(2023, 11, 8)).years10k == 0.75
+
+
+def test_new_filer_with_only_trailing_twelve_months_is_refused():
+    # Southwest Gas moved to a new CIK in 2017. Until its first 10-K, the only
+    # twelve month periods there were trailing ones
+    first_year = company_facts_filed_by(SWX, '2017-11-08')
+
+    with pytest.raises(ValueError, match='No annual net income found'):
+        transform(first_year, today=date(2017, 11, 8))
+
+
+def test_revenue_is_found_when_a_company_changes_metric_after_its_10k():
+    # Alphabet's 2024 10-K has RevenueFromContractWithCustomerExcludingAssessedTax,
+    # and its 2025 10-Qs have Revenues
+    goog = transform(company_facts_filed_by(GOOG, '2025-10-30'), today=date(2025, 10, 30))
+
+    assert goog.revenues.K10 == 350_018
+    assert goog.revenues.Q10 == 350_018 + 289_007 - 253_549
+
+
+def test_tax_rate_is_not_taken_from_a_partial_year():
+    # Meta's latest rate is 2% for nine months; its last full year was 29.6%
+    assert transform(company_facts(META)).taxRateEffective == pytest.approx(29.6)
+
+
+def test_costco_is_one_quarter_past_its_10k():
+    # Costco has 12 and 16 week quarters, so the SEC can't place them all in a
+    # calendar quarter
+    cost = transform(company_facts(COST))
+
+    assert cost.years10k == 0.25
+    assert cost.revenues.K10 == 303_154
+    assert cost.equity.Q10 == 23_866
 
 
 def test_company_whose_10k_is_its_latest_report_is_compared_to_the_year_before():
@@ -12,17 +104,27 @@ def test_company_whose_10k_is_its_latest_report_is_compared_to_the_year_before()
     assert (aapl.equity.K10, aapl.equity.Q10) == (73_733, 112_093)
 
 
-def test_company_without_supported_revenue_is_refused():
-    with pytest.raises(Exception, match='No Revenue found'):
-        transform(company_facts(JPM))
+def test_trailing_twelve_months_replace_last_years_quarters_with_this_years():
+    # Alphabet's 10-K, plus the first nine months of 2026, less those of 2025
+    goog = transform(company_facts(GOOG))
+
+    assert goog.revenues.K10 == 402_836
+    assert goog.revenues.Q10 == 402_836 + 357_269 - 289_007
 
 
-# strict, so that fixing the bug fails this until the marker is removed
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason='Annual results attributed to a proxy statement are skipped'
-)
-@pytest.mark.parametrize('cik, years', [(GOOG, 0.75), (TSLA, 0.75), (COST, 0.25)])
-def test_years_since_the_last_10k(cik, years):
-    assert transform(company_facts(cik)).years10k == years
+def test_company_more_than_three_quarters_past_its_10k_is_refused():
+    missing_10k = company_facts(GOOG)
+    for metric in missing_10k['facts']['us-gaap'].values():
+        for unit, entries in metric['units'].items():
+            metric['units'][unit] = [
+                e for e in entries
+                if not (e.get('start') == '2025-01-01' and e['end'] == '2025-12-31')
+            ]
+
+    with pytest.raises(ValueError, match='7 quarters since the last annual report'):
+        transform(missing_10k)
+
+
+def test_company_that_stopped_reporting_is_refused():
+    with pytest.raises(ValueError, match='No annual report since'):
+        transform(company_facts(GOOG), today=date(2029, 1, 1))

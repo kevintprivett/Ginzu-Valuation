@@ -6,15 +6,14 @@ import sys
 import sqlite3
 import io
 import zipfile
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 import argparse
 
 import requests
-from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 
-from sec_models import SecRecord, Ticker, QuarterlyYearly
+from sec_models import Ticker, QuarterlyYearly
 import sec_utils
 
 REPO_DIR = Path(__file__).resolve().parent.parent
@@ -25,7 +24,11 @@ TICKER_INDUSTRY_FILE = REPO_DIR / 'common' / 'ticker_industry_map.json'
 
 logger = logging.getLogger(__name__)
 
-cur_year = date.today().year
+# Companies that moved to a new CIK: (old, new). Until the new one has filed a
+# 10-K, it needs the old one's history.
+MOVED_CIKS = [
+    ('34088', '2115436') # XOM, holding company reorganization on 2026-07-01
+]
 
 ticker_cik_map = {}
 cik_ticker_map = {}
@@ -41,11 +44,29 @@ with open(TICKER_INDUSTRY_FILE, 'r') as f:
     ticker_ind_map = json.load(f)
 
 """
+Gets the raw entries of a metric.
+
+Args:
+    raw_data: the parsed json object as it's received by the SEC
+    metric: name of the us-gaap metric
+    unit: unit of the metric
+
+Returns:
+    json list of entries, empty if the company doesn't report the metric
+"""
+def get_metric(raw_data, metric, unit='USD'):
+    return raw_data.get('facts', {}) \
+                   .get('us-gaap', {}) \
+                   .get(metric, {}) \
+                   .get('units', {}) \
+                   .get(unit, [])
+
+"""
 Transforms an arbitrary field that needs to fit into a QuarterYearly field.
 
 Args:
     raw_data: json list of the field to be transformed.
-    quarters_since_10k: int [0, 3], number of 10Q reports since last 10k report
+    periods: FiscalPeriods of the company
     handle_ttm=False: boolean, if true, then this function will need to calculate
         the TTM data.  E.g. Revenue needs to add previous 4 quarters together.
         If false, only reports the most recent data for the quarterly result.
@@ -53,110 +74,53 @@ Args:
 
 Returns:
     (year_val: float, quarter_val: float): returns the relevant yearly and
-        quarterly values. If relevant data could not be found, returns 0,0.
+        quarterly values. A value that could not be found is 0.
 """
-def quarterly_yearly_transform(raw_data, quarters_since_10k, handle_ttm=False):
-    if raw_data == {}:
-        return 0, 0
-
-    records = []
-
-    for entry in raw_data:
-        try:
-            record = SecRecord(**entry)
-        except ValueError as e:
-            continue
-        except Exception as e:
-            logging.error("Unable to parse entry: ", entry)
-            logging.error("Error: ", e)
-            continue
-
-        if record.fy < cur_year - 2:
-            continue
-
-        records.append(
-            record
-        )
-
-    records.sort(key= lambda e: e.end, reverse=True)
-
-    year_records = []
-    quarter_records = []
-
-    for entry in records:
-        if 'Q' in entry.frame:
-            quarter_records.append(entry)
-        else:
-            year_records.append(entry)
-    
-    logging.debug("quarter_records:")
-    logging.debug(quarter_records)
-    logging.debug("year_records:")
-    logging.debug(year_records)
+def quarterly_yearly_transform(raw_data, periods, handle_ttm=False):
+    records = sec_utils.parse_records(raw_data)
 
     if handle_ttm:
-        try:
-            year_val, quarter_val = sec_utils.calculateTTM(
-                year_records,
-                quarter_records,
-                quarters_since_10k
-            )
-        except IndexError as e:
-            year_val, quarter_val = 0, 0
-            logging.debug("Not enough data found, defaulting to zero")
-    
-    else:
-        try:
-            if quarters_since_10k == 0:
-                quarter_val = quarter_records[0].val
-                year_val = quarter_records[4].val
-            else:
-                quarter_val = quarter_records[0].val
-                year_val = quarter_records[quarters_since_10k].val
-        except IndexError as e:
-            year_val, quarter_val = 0, 0
-            logging.debug("Not enough data found, defaulting to zero")
-    
-    return year_val, quarter_val
+        year_val, quarter_val = sec_utils.calculate_ttm(records, periods)
+
+        # one without the other can't be compared
+        if year_val is None or quarter_val is None:
+            logger.debug("Not enough data found, defaulting to zero")
+            return 0, 0
+
+        return year_val, quarter_val
+
+    year_val, quarter_val = sec_utils.balance_sheet_values(records, periods)
+
+    return year_val or 0, quarter_val or 0
 
 """
-Extracts the most recent datapoint from a raw field.
+Picks the first (year, quarter) pair with both values. If there is none, prefers
+one that has the latest quarter.
+"""
+def first_reported(pairs):
+    return max(pairs, key=lambda pair: (pair[1] != 0, pair[0] != 0))
+
+"""
+Extracts the most recent datapoint from a raw field: a quarter, a full year or a
+balance sheet item, but not a partial year.
 
 Args:
     raw_data: JSON list to be extracted from
+    periods: FiscalPeriods of the company
 
 Returns:
     float: the most recent val from a valid entry.  If no valid entry can be found
         returns 0.
 """
-def recent_transform(raw_data):
-    if raw_data == {}:
-        logger.debug("raw_data is empty, defaulting to zero")
-        return 0
+def recent_transform(raw_data, periods):
+    records = [
+        e for e in sec_utils.parse_records(raw_data)
+        if e.end.year >= periods.year_end.year - 2
+        and e.days not in sec_utils.YEAR_TO_DATE_DAYS
+    ]
 
-    records = []
-
-    for entry in raw_data:
-        try:
-            record = SecRecord(**entry)
-        except ValueError as e:
-            continue
-        except Exception as e:
-            logging.error("Unable to parse entry: ", entry)
-            logging.error("Error: ", e)
-            continue
-
-        if record.fy < cur_year - 2:
-            continue
-
-        records.append(
-            record
-        )
-
-    records.sort(key= lambda e: e.end, reverse=True)
-
-    if len(records) == 0:
-        logging.debug("No valid records found")
+    if not records:
+        logger.debug("No valid records found, defaulting to zero")
         return 0
 
     return records[0].val
@@ -169,61 +133,92 @@ Args:
     years: number of years of data to be extracted.  If there are not enough
         entries available to extract, will return all that is available with
         a length less than years.
+    periods: FiscalPeriods of the company
 
 Returns:
     [float...]: a list of length at most years with the most recent yearly values
 """
-def n_years_transform(raw_data, years):
-    if raw_data == {}:
-        logger.debug("raw_data is empty, defaulting to zero")
-        return []
+def n_years_transform(raw_data, years, periods):
+    records = sec_utils.annual_records(sec_utils.parse_records(raw_data))
 
-    records = []
+    # half a year of slack, because 52 and 53 week years end on different days
+    max_age = timedelta(days=365 * (years - 0.5))
 
-    for entry in raw_data:
-        try:
-            record = SecRecord(**entry)
-        except ValueError as e:
-            continue
-        except Exception as e:
-            logging.error("Unable to parse entry: ", entry)
-            logging.error("Error: ", e)
-            continue
+    return [
+        e.val for e in records if periods.year_end - e.end < max_age
+    ][:years]
 
-        if record.fy < cur_year - years - 1:
-            continue
+"""
+Finds a company's debt from its loans, bonds and commercial paper, including the
+part due within a year. Operating leases are not included.
 
-        records.append(
-            record
+Args:
+    raw_data: the parsed json object as it's received by the SEC
+    periods: FiscalPeriods of the company
+
+Returns:
+    (year_val: float, quarter_val: float)
+"""
+def borrowings_transform(raw_data, periods):
+    def values(metric):
+        return quarterly_yearly_transform(get_metric(raw_data, metric), periods)
+
+    def add(a, b):
+        return a[0] + b[0], a[1] + b[1]
+
+    paper = values('CommercialPaper')
+    long_term = values('LongTermDebt')
+    long_term_current = values('LongTermDebtCurrent')
+    # everything due within a year, so it already includes commercial paper
+    debt_current = values('DebtCurrent')
+
+    # LongTermDebt should include the current part, but some companies (e.g. TSLA)
+    # leave it out. The carrying amount of all debt shows which one it is.
+    total = add(long_term, paper)
+    carrying_amount = values('DebtInstrumentCarryingAmount')[1]
+    with_current = add(long_term, debt_current)
+
+    if long_term[1] and debt_current[1] and carrying_amount \
+            and abs(with_current[1] - carrying_amount) < 0.01 * carrying_amount:
+        total = with_current
+
+    if any(long_term_current):
+        current = first_reported([add(long_term_current, paper), debt_current])
+    else:
+        current = first_reported([debt_current, paper])
+
+    noncurrent = first_reported([
+        values('LongTermDebtNoncurrent'),
+        values('LongTermDebtAndCapitalLeaseObligations')
+    ])
+    fair_value = values('LongTermDebtFairValue')
+
+    # each option needs long-term debt, or else it's only a part of the total
+    options = [
+        option for part, option in (
+            (long_term, total),
+            (noncurrent, add(current, noncurrent)),
+            (fair_value, add(fair_value, paper))
         )
+        if part[1]
+    ]
 
-    records.sort(key= lambda e: e.end, reverse=True)
-
-    year_records = []
-
-    for entry in records:
-        if 'Q' in entry.frame:
-            continue
-        else:
-            year_records.append(entry)
-    
-    results = []
-
-    for i in range(min(years, len(year_records))):
-        results.append(year_records[i].val)
-
-    return results
+    return first_reported(options or [total, current])
 
 """
 Transform step of pipeline.
 
 Args:
     raw_data: the parsed json object as it's received by the SEC
+    today: date to judge whether the company still reports, defaults to today
 
 Returns:
     An instance of Ticker with all available fields added
+
+Raises:
+    Exception: if the company can't be published
 """
-def transform(raw_data):
+def transform(raw_data, today=None):
     name = raw_data['entityName']
     if type(raw_data['cik']) == str:
         cik = str(int(raw_data['cik']))
@@ -233,7 +228,18 @@ def transform(raw_data):
 
     logger.info("Processing name: %s, cik: %s, ticker: %s", name, cik, ticker)
 
-    quarters_since_10k = sec_utils.calc_quarters_since_10k(raw_data)
+    periods = sec_utils.find_fiscal_periods(
+        sec_utils.parse_records([
+            entry
+            for metric in sec_utils.NET_INCOME_METRICS
+            for entry in get_metric(raw_data, metric)
+        ])
+    )
+    quarters_since_10k = periods.quarters_since_10k
+
+    oldest_year = (today or date.today()).year - 2
+    if periods.year_end.year < oldest_year:
+        raise ValueError(f"No annual report since {periods.year_end}, cannot process")
 
     logger.debug("quarters_since_10k: %s", quarters_since_10k)
 
@@ -247,19 +253,20 @@ def transform(raw_data):
 
     for metric in rev_try:
         rev_year, rev_quarter = quarterly_yearly_transform(
-            raw_data.get('facts', {}) \
-                    .get('us-gaap', {}) \
-                    .get(metric, {}) \
-                    .get('units', {}) \
-                    .get('USD', {}),
-            quarters_since_10k,
+            get_metric(raw_data, metric),
+            periods,
             handle_ttm=True
         )
 
         if rev_year != 0 and rev_quarter != 0:
             break
-    
-    if rev_year == 0 or rev_quarter == 0:
+    else:
+        rev_year, rev_quarter = sec_utils.calculate_ttm_after_metric_change(
+            [sec_utils.parse_records(get_metric(raw_data, e)) for e in rev_try],
+            periods
+        )
+
+    if not rev_year or not rev_quarter:
         raise Exception("No Revenue found, cannot process")
 
     # final numbers should be in millions
@@ -270,12 +277,8 @@ def transform(raw_data):
     logger.debug('rev 10q: %s', rev_quarter)
 
     ebit_year, ebit_quarter = quarterly_yearly_transform(
-        raw_data.get('facts', {}) \
-                .get('us-gaap', {}) \
-                .get('OperatingIncomeLoss', {}) \
-                .get('units', {}) \
-                .get('USD', {}),
-        quarters_since_10k,
+        get_metric(raw_data, 'OperatingIncomeLoss'),
+        periods,
         handle_ttm=True
     )
 
@@ -295,12 +298,8 @@ def transform(raw_data):
 
     for metric in intexp_try:
         intexp_year, intexp_quarter = quarterly_yearly_transform(
-            raw_data.get('facts', {}) \
-                    .get('us-gaap', {}) \
-                    .get(metric, {}) \
-                    .get('units', {}) \
-                    .get('USD', {}),
-            quarters_since_10k,
+            get_metric(raw_data, metric),
+            periods,
             handle_ttm=True
         )
 
@@ -315,12 +314,8 @@ def transform(raw_data):
     logger.debug('intexp 10q: %s', intexp_quarter)
 
     equity_year, equity_quarter = quarterly_yearly_transform(
-        raw_data.get('facts', {}) \
-                .get('us-gaap', {}) \
-                .get('StockholdersEquity', {}) \
-                .get('units', {}) \
-                .get('USD', {}),
-        quarters_since_10k
+        get_metric(raw_data, 'StockholdersEquity'),
+        periods
     )
 
     # final numbers should be in millions
@@ -330,88 +325,20 @@ def transform(raw_data):
     logger.debug("equity 10k: %s", equity_year)
     logger.debug("equity 10q: %s", equity_quarter)
 
-    debt_paper_year, debt_paper_quarter = quarterly_yearly_transform(
-        raw_data.get('facts', {}) \
-                .get('us-gaap', {}) \
-                .get('CommercialPaper', {}) \
-                .get('units', {}) \
-                .get('USD', {}),
-        quarters_since_10k
-    )
-
-    debt_cur_year, debt_cur_quarter = quarterly_yearly_transform(
-        raw_data.get('facts', {}) \
-                .get('us-gaap', {}) \
-                .get('LongTermDebt', {}) \
-                .get('units', {}) \
-                .get('USD', {}),
-        quarters_since_10k
-    )
-
-    if debt_cur_year == 0 and debt_cur_quarter == 0:
-        debt_cur_year, debt_cur_quarter = quarterly_yearly_transform(
-            raw_data.get('facts', {}) \
-                    .get('us-gaap', {}) \
-                    .get('LongTermDebtFairValue', {}) \
-                    .get('units', {}) \
-                    .get('USD', {}),
-            quarters_since_10k
-        )
-
-    debt_noncur_year = 0
-    debt_noncur_quarter = 0
-
-    if debt_cur_year == 0 and debt_cur_quarter == 0:
-        debt_cur_year, debt_cur_quarter = quarterly_yearly_transform(
-            raw_data.get('facts', {}) \
-                    .get('us-gaap', {}) \
-                    .get('LongTermDebtCurrent', {}) \
-                    .get('units', {}) \
-                    .get('USD', {}),
-            quarters_since_10k
-        )
-
-        if debt_cur_year == 0 and debt_cur_quarter == 0:
-            debt_cur_year, debt_cur_quarter = quarterly_yearly_transform(
-                raw_data.get('facts', {}) \
-                        .get('us-gaap', {}) \
-                        .get('DebtCurrent', {}) \
-                        .get('units', {}) \
-                        .get('USD', {}),
-                quarters_since_10k
-            )
-
-        debt_noncur_year, debt_noncur_quarter = quarterly_yearly_transform(
-            raw_data.get('facts', {}) \
-                    .get('us-gaap', {}) \
-                    .get('LongTermDebtNoncurrent', {}) \
-                    .get('units', {}) \
-                    .get('USD', {}),
-            quarters_since_10k
-        )
+    borrowings_year, borrowings_quarter = borrowings_transform(raw_data, periods)
 
     debt_lease_nc_year, debt_lease_nc_quarter = quarterly_yearly_transform(
-        raw_data.get('facts', {}) \
-                .get('us-gaap', {}) \
-                .get('OperatingLeaseLiabilityNoncurrent', {}) \
-                .get('units', {}) \
-                .get('USD', {}),
-        quarters_since_10k
+        get_metric(raw_data, 'OperatingLeaseLiabilityNoncurrent'),
+        periods
     )
 
     debt_lease_year, debt_lease_quarter = quarterly_yearly_transform(
-        raw_data.get('facts', {}) \
-                .get('us-gaap', {}) \
-                .get('OperatingLeaseLiabilityCurrent', {}) \
-                .get('units', {}) \
-                .get('USD', {}),
-        quarters_since_10k
+        get_metric(raw_data, 'OperatingLeaseLiabilityCurrent'),
+        periods
     )
 
-    debt_year = debt_paper_year + debt_cur_year + debt_noncur_year \
-                + debt_lease_year + debt_lease_nc_year
-    debt_quarter = debt_paper_quarter + debt_cur_quarter + debt_noncur_quarter \
-                   + debt_lease_quarter + debt_lease_nc_quarter
+    debt_year = borrowings_year + debt_lease_year + debt_lease_nc_year
+    debt_quarter = borrowings_quarter + debt_lease_quarter + debt_lease_nc_quarter
 
     # final numbers should be in millions
     debt_year /= 1_000_000
@@ -420,60 +347,28 @@ def transform(raw_data):
     logger.debug("debt 10k: %s", debt_year)
     logger.debug("debt 10q: %s", debt_quarter)
 
-    cash_year, cash_quarter = quarterly_yearly_transform(
-        raw_data.get('facts', {}) \
-                .get('us-gaap', {}) \
-                .get('CashAndCashEquivalentsAtCarryingValue', {}) \
-                .get('units', {}) \
-                .get('USD', {}),
-        quarters_since_10k
-    )
-
-    if cash_year == 0 and cash_quarter == 0:
-        cash_year, cash_quarter = quarterly_yearly_transform(
-            raw_data.get('facts', {}) \
-                    .get('us-gaap', {}) \
-                    .get('CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents', {}) \
-                    .get('units', {}) \
-                    .get('USD', {}),
-            quarters_since_10k
+    cash_year, cash_quarter = first_reported([
+        quarterly_yearly_transform(get_metric(raw_data, metric), periods)
+        for metric in (
+            'CashAndCashEquivalentsAtCarryingValue',
+            'CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents',
+            'CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsIncludingDisposalGroupAndDiscontinuedOperations'
         )
-
-    if cash_year == 0 and cash_quarter == 0:
-        cash_year, cash_quarter = quarterly_yearly_transform(
-            raw_data.get('facts', {}) \
-                    .get('us-gaap', {}) \
-                    .get('CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsIncludingDisposalGroupAndDiscontinuedOperations', {}) \
-                    .get('units', {}) \
-                    .get('USD', {}),
-            quarters_since_10k
-        )
+    ])
 
     sec_cur_year, sec_cur_quarter = quarterly_yearly_transform(
-        raw_data.get('facts', {}) \
-                .get('us-gaap', {}) \
-                .get('MarketableSecuritiesCurrent', {}) \
-                .get('units', {}) \
-                .get('USD', {}),
-        quarters_since_10k
+        get_metric(raw_data, 'MarketableSecuritiesCurrent'),
+        periods
     )
 
     sec_noncur_year, sec_noncur_quarter = quarterly_yearly_transform(
-        raw_data.get('facts', {}) \
-                .get('us-gaap', {}) \
-                .get('MarketableSecuritiesNoncurrent', {}) \
-                .get('units', {}) \
-                .get('USD', {}),
-        quarters_since_10k
+        get_metric(raw_data, 'MarketableSecuritiesNoncurrent'),
+        periods
     )
 
     sec_inv_year, sec_inv_quarter = quarterly_yearly_transform(
-        raw_data.get('facts', {}) \
-                .get('us-gaap', {}) \
-                .get('ShortTermInvestments', {}) \
-                .get('units', {}) \
-                .get('USD', {}),
-        quarters_since_10k
+        get_metric(raw_data, 'ShortTermInvestments'),
+        periods
     )
 
     cash_sec_year = cash_year + sec_cur_year + sec_noncur_year + sec_inv_year
@@ -488,12 +383,8 @@ def transform(raw_data):
     logger.debug("cash & sec 10q: %s", cash_sec_quarter)
 
     minority_year, minority_quarter = quarterly_yearly_transform(
-        raw_data.get('facts', {}) \
-                .get('us-gaap', {}) \
-                .get('MinorityInterest', {}) \
-                .get('units', {}) \
-                .get('USD', {}),
-        quarters_since_10k
+        get_metric(raw_data, 'MinorityInterest'),
+        periods
     )
 
     # final numbers should be in millions
@@ -504,11 +395,8 @@ def transform(raw_data):
     logger.debug("minority 10q: %s", minority_quarter)
 
     tax_rate = recent_transform(
-        raw_data.get('facts', {}) \
-                .get('us-gaap', {}) \
-                .get('EffectiveIncomeTaxRateContinuingOperations', {}) \
-                .get('units', {}) \
-                .get('pure', {})
+        get_metric(raw_data, 'EffectiveIncomeTaxRateContinuingOperations', 'pure'),
+        periods
     )
 
     # final numbers are in percentage points
@@ -516,13 +404,17 @@ def transform(raw_data):
 
     logger.debug("effective tax rate: %s", tax_rate)
 
-    shares = recent_transform(
-        raw_data.get('facts', {}) \
-                .get('us-gaap', {}) \
-                .get('WeightedAverageNumberOfDilutedSharesOutstanding', {}) \
-                .get('units', {}) \
-                .get('shares', {})
-    )
+    shares = 0
+
+    # some companies without dilution (e.g. XOM) only report the basic count
+    for metric in (
+        'WeightedAverageNumberOfDilutedSharesOutstanding',
+        'WeightedAverageNumberOfSharesOutstandingBasic'
+    ):
+        shares = recent_transform(get_metric(raw_data, metric, 'shares'), periods)
+
+        if shares != 0:
+            break
 
     # final numbers should be in millions
     shares /= 1_000_000
@@ -530,11 +422,8 @@ def transform(raw_data):
     logger.debug("share count: %s", shares)
 
     nol = recent_transform(
-        raw_data.get('facts', {}) \
-                .get('us-gaap', {}) \
-                .get('DeferredTaxAssetsOperatingLossCarryforwards', {}) \
-                .get('units', {}) \
-                .get('USD', {})
+        get_metric(raw_data, 'DeferredTaxAssetsOperatingLossCarryforwards'),
+        periods
     )
 
     # final numbers should be in millions
@@ -543,12 +432,9 @@ def transform(raw_data):
     logger.debug("nol: %s", nol)
 
     rnd = n_years_transform(
-        raw_data.get('facts', {}) \
-                .get('us-gaap', {}) \
-                .get('ResearchAndDevelopmentExpense', {}) \
-                .get('units', {}) \
-                .get('USD', {}),
-        5
+        get_metric(raw_data, 'ResearchAndDevelopmentExpense'),
+        5,
+        periods
     )
 
     # final numbers should be in millions
@@ -635,6 +521,124 @@ def load(ticker, cursor):
     )
 
 """
+Merges company facts filed under two CIKs into the newer company's.
+"""
+def merge_company_facts(older, newer):
+    merged = {**newer, 'facts': {}}
+
+    for raw_data in (older, newer):
+        for taxonomy, metrics in raw_data['facts'].items():
+            for metric, details in metrics.items():
+                units = merged['facts'].setdefault(taxonomy, {}) \
+                                       .setdefault(metric, {'units': {}})['units']
+
+                for unit, entries in details['units'].items():
+                    units[unit] = units.get(unit, []) + entries
+
+    return merged
+
+"""
+Reads a company's facts from the SEC zip, including those filed under another CIK
+of the same company.
+
+Args:
+    zf: ZipFile of company facts
+    cik: string of the CIK that the company is published under
+    names: set of the file names in the zip
+
+Returns:
+    The parsed json object as it's received by the SEC
+"""
+def read_company_facts(zf, cik, names):
+    ciks = next((pair for pair in MOVED_CIKS if cik in pair), (cik,))
+    facts = [
+        json.loads(zf.read(facts_file_name(e)))
+        for e in ciks if facts_file_name(e) in names
+    ]
+
+    raw_data = facts[0] if len(facts) == 1 else merge_company_facts(*facts)
+
+    return {**raw_data, 'cik': cik}
+
+def facts_file_name(cik):
+    return f"CIK{int(cik):010d}.json"
+
+"""
+Transforms and loads every company in the SEC zip that has a ticker.
+
+A company that wasn't published is removed from the db, because its old data can't
+be trusted either. All changes are committed together at the end.
+
+Args:
+    zf: ZipFile of company facts
+    connection: sqlite connection
+    today: date to judge whether a company still reports, defaults to today
+
+Returns:
+    (successes: int, errors: {str: str}): the number of companies published, and
+        the reason that each of the others was not
+
+Raises:
+    RuntimeError: if no company could be published, or if more than half would be
+        removed. That is more likely to be a change in the SEC data than real. The
+        db is left as it was.
+"""
+def publish(zf, connection, today=None):
+    cursor = connection.cursor()
+    names = set(zf.namelist())
+    old_ciks = {row[0] for row in cursor.execute("SELECT cik FROM tickers;")}
+    published = set()
+    errors = {}
+
+    try:
+        for cik in cik_ticker_map:
+            name = facts_file_name(cik)
+
+            if name not in names:
+                continue
+
+            logger.debug("processing %s", name)
+
+            try:
+                ticker = transform(read_company_facts(zf, cik, names), today)
+            except Exception as e:
+                zf_cik = name.split('.')[0]
+                logger.error('Error with transform step - cik: %s', zf_cik)
+                logger.error('Transform step error: %s', e)
+                errors[zf_cik] = str(e)
+                continue
+
+            load(ticker, cursor)
+            published.add(int(cik))
+
+        if not published:
+            raise RuntimeError("No company could be published")
+
+        remove_unpublished(published, old_ciks, cursor)
+
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+
+    return len(published), errors
+
+def remove_unpublished(published, old_ciks, cursor):
+    removed = old_ciks - published
+
+    if len(removed) > len(old_ciks) / 2:
+        raise RuntimeError(
+            f"Only {len(old_ciks) - len(removed)} of {len(old_ciks)} companies in the db "
+            "could be published again"
+        )
+
+    cursor.executemany(
+        "DELETE FROM tickers WHERE cik = ?;",
+        [(cik,) for cik in removed]
+    )
+    logger.info("Removed: %s", len(removed))
+
+"""
 ETL Pipeline to process full sec data daily and update sqlite db with latest financial info.
 
 Pipeline will
@@ -689,43 +693,12 @@ def main():
             connection.execute("PRAGMA journal_mode=WAL")
             connection.execute("PRAGMA synchronous=NORMAL")
 
-            cursor = connection.cursor()
+            successes, errors = publish(zf, connection)
 
-            errors = {}
-            successes = 0
+    except Exception:
+        logger.exception('SEC update failed, no company data was changed')
+        sys.exit(1)
 
-            for name in zf.namelist():
-                zf_cik = name.split('.')[0]
-                if str(int(zf_cik[3:])) in cik_ticker_map:
-                    logger.debug("processing %s", name)
-
-                    with zf.open(name) as f:
-                        raw = json.load(f)
-                        try:
-                            ticker = transform(raw)
-                            successes += 1
-                        except Exception as e:
-                            logger.error('Error with transform step - cik: %s', zf_cik)
-                            logger.error('Transform step error: %s', e)
-                            errors[zf_cik] = str(e)
-                        try:
-                            load(ticker, cursor)
-                        except Exception as e:
-                            logger.error('Error with load step - cik: %s', zf_cik)
-                            logger.error('Load step error: %s', e)
-                        if successes % 100 == 0:
-                            try:
-                                logger.info("Batch committed to sqlite")
-                                connection.commit()
-                            except Exception as e:
-                                logger.error('Error during commit')
-                                connection.rollback()
-                                raise
-
-    except Exception as e:
-        logger.error('Error trying to download company facts zip')
-        logger.error(e)
-    
     logger.info("Successes: %s", successes)
     logger.info("Errors: %s", len(errors))
 
