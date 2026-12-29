@@ -360,3 +360,9 @@ export const YesNo = Object.freeze({
   YES: 'Yes',
   NO: 'No',
 });
+
+/*
+ * Whether a Yes/No field is on. The UI and the market data store the strings
+ * above, which are both truthy, so never test these fields for truthiness.
+ */
+export const isYes = (value) => value === YesNo.YES || value === true;

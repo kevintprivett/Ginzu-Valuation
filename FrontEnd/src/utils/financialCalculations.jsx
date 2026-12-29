@@ -5,6 +5,7 @@ import {
   CodCompanyTypes,
   CodApproaches,
   ErpApproaches,
+  isYes,
 } from './Enums';
 import marketData from './marketData';
 import { rfrApi } from '../services/apiService';
@@ -496,23 +497,34 @@ export const calculateLongRevenueGrowthRate = (company) => {
 };
 
 /*
+ * Calculates the current EBIT, adjusted for R&D capitalization if the company
+ * has R&D expenses.
+ *
+ * Accepts as input the company object (object), using the most recent ebit and
+ * rdExpenses.
+ *
+ * Returns the EBIT (number) in millions.
+ */
+const calculateAdjustedEbit = (company) => {
+  const ebit = company.ebit['Q10'];
+
+  return isYes(company.hasRdExpenses)
+    ? ebit + calculateEbitRdEffect(company)
+    : ebit;
+};
+
+/*
  * Calculates the operating margin (EBIT/Revenue). Adjusts EBIT for R&D
  * capitalization effect if the company has R&D expenses.
  *
- * Accepts as input the company object (object), using the most recent ebit,
- * revenue, and rdExpenses. Passes the company object to a helper function to
- * calculate the effect that R&D spending has on ebit.
+ * Accepts as input the company object (object), using the adjusted EBIT and
+ * the most recent revenue.
  *
  * Returns the operating margin (number) as a percentage (12.34% as 12.34).
  */
 export const calculateOperatingMargin = (company) => {
-  const ebit = company.ebit['Q10'];
+  const adjustedEbit = calculateAdjustedEbit(company);
   const revenue = company.revenues['Q10'];
-  const hasRdExpenses = company.hasRdExpenses;
-
-  const adjustedEbit = hasRdExpenses
-    ? ebit + calculateEbitRdEffect(company)
-    : ebit;
 
   const result = (adjustedEbit / revenue) * 100;
 
@@ -556,9 +568,7 @@ export const calculateInvestedCapital = (company) => {
   const debt = company.debt.Q10;
   const cash = company.cash.Q10;
 
-  const hasRdExpenses = company.hasRdExpenses;
-
-  if (hasRdExpenses) {
+  if (isYes(company.hasRdExpenses)) {
     const capitalizedRd = calculateRdCapitalization(company);
 
     return equity + debt - cash + capitalizedRd;
@@ -577,7 +587,7 @@ export const calculateInvestedCapital = (company) => {
  * Returns the Return on Capital (number) as a ratio.
  */
 export const calculateReturnOnCapital = (company) => {
-  const ebit = company.ebit.Q10;
+  const ebit = calculateAdjustedEbit(company);
   const tax = company.taxRateEffective / 100;
 
   const investedCapital = calculateInvestedCapital(company);
@@ -601,10 +611,13 @@ export const calculateReturnOnCapitalLong = (company) => {
 };
 
 /*
- * Calculates the capitalized R&D expenditure amount using a straight-line
- * amortization model over the length of the provided R&D expense history.
+ * Calculates the capitalized R&D expenditure amount (the research asset) using
+ * a straight-line amortization model over the length of the provided R&D
+ * expense history. The current year is not yet amortized at all.
  *
- * Accepts as input the company object (object), utilizing rdExpenses.
+ * Accepts as input the company object (object), utilizing rdExpenses: the
+ * current year first, then each past year. The number of past years is the
+ * amortization period.
  *
  * Returns the capitalized R&D (number) in millions.
  */
@@ -612,33 +625,36 @@ const calculateRdCapitalization = (company) => {
   const rdExpenses = company.rdExpenses;
   const numYears = rdExpenses.length - 1;
 
-  let result = 0;
-
-  for (let i = 1; i < rdExpenses.length; ++i) {
-    result += rdExpenses[i] * (1 - i / numYears);
+  if (numYears < 1) {
+    return 0;
   }
 
-  return result;
+  return rdExpenses.reduce(
+    (result, expense, i) => result + expense * (1 - i / numYears),
+    0
+  );
 };
 
 /*
- * Calculates the effect of R&D capitalization on EBIT
+ * Calculates the effect of R&D capitalization on EBIT: the current year's R&D
+ * expense is added back and this year's amortization of past R&D is taken out.
  *
  * Accepts as input the company object (object), utilizing the rdExpenses.
- * The company object is passed along to a helper function to calculate R&D
- * capitalization.
  *
  * Returns the R&D adjustment to EBIT (number) in millions.
  */
 const calculateEbitRdEffect = (company) => {
-  const rdExpenses = company.rdExpenses;
-  const rdCapitalization = calculateRdCapitalization(company);
+  const [currentExpense, ...pastExpenses] = company.rdExpenses;
 
-  if (rdExpenses.length === 0) {
+  if (pastExpenses.length === 0) {
     return 0;
   }
 
-  return rdExpenses[0] - rdCapitalization;
+  const amortization =
+    pastExpenses.reduce((total, expense) => total + expense, 0) /
+    pastExpenses.length;
+
+  return currentExpense - amortization;
 };
 
 /*
@@ -750,7 +766,7 @@ export const projectEbit = (
   projectedRevenue,
   projectedOperatingMargin
 ) => {
-  const baseEbit = company.ebit['Q10'];
+  const baseEbit = calculateAdjustedEbit(company);
 
   const result = [baseEbit];
 
@@ -1132,10 +1148,11 @@ export const calculatePvCf = (projectedPvFcff) => {
 };
 
 /*
- * Calculates the Value of Options using the standard Black-Scholes formula.
+ * Calculates the Value of Options: the standard Black-Scholes value of one
+ * option times the number of options outstanding.
  *
  * Accepts the company object (object), accessing the stockPrice, optionStrike,
- * optionMaturity, and impliedVol.
+ * optionMaturity, impliedVol, and optionOutstanding.
  *
  * Returns the Value of Options (number) in millions.
  */
@@ -1143,7 +1160,7 @@ export const calculateValueOfOptions = (
   company,
   rfr = calculateRiskFreeRateLong(company) / 100
 ) => {
-  if (!company.hasOptions) {
+  if (!isYes(company.hasOptions)) {
     return 0.0;
   }
   // NB: This is the standard black-scholes, damodaran uses a dilution adjusted BS
@@ -1159,16 +1176,18 @@ export const calculateValueOfOptions = (
 
   // d1 = (ln(S/X) + (r + sig^2/2) * T) / (sig * sqrt(T))
   const d1 =
-    (Math.log(stockPrice / strike) + (rfr + iv ** 2) * maturity) /
+    (Math.log(stockPrice / strike) + (rfr + iv ** 2 / 2) * maturity) /
     (iv * Math.sqrt(maturity));
 
   // d2 = d1 - sig * sqrt(T)
   const d2 = d1 - iv * Math.sqrt(maturity);
 
   // C := S * N(d1) - X * e ** (-r * T) * N(d2)
-  const result =
+  const valuePerOption =
     stockPrice * cdf(d1, 0.0, 1.0) -
     strike * Math.exp(-rfr * maturity) * cdf(d2, 0.0, 1.0);
+
+  const result = valuePerOption * company.optionOutstanding;
 
   return Number.isFinite(result) ? result : 0;
 };

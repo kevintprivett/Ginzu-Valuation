@@ -940,6 +940,50 @@ describe('calculateOperatingMargin', () => {
     expect(result).toBeCloseTo(expected, 2);
     expect(Number.isFinite(result)).toBe(true);
   });
+  test('With flat R&D the margin does not change', () => {
+    // Amortization of the past four years (10 / 4 each) equals the current
+    // year's expense of 10, so there is no adjustment: 20 / 100.
+    const company = {
+      revenues: { Q10: 100 },
+      ebit: { Q10: 20 },
+      hasRdExpenses: true,
+      rdExpenses: [10, 10, 10, 10, 10],
+    };
+
+    const result = finCalcs.calculateOperatingMargin(company);
+
+    expect(result).toBeCloseTo(20, 2);
+  });
+
+  test("Matches Damodaran's R&D converter", () => {
+    // 'R& D converter' sheet of fcffsimpleginzu.xlsx: 3 year life, current
+    // year 85622, past years 73213, 56052, 42740. Adjustment to operating
+    // income = 85622 - (73213 + 56052 + 42740) / 3 = 28287.
+    const company = {
+      revenues: { Q10: 500000 },
+      ebit: { Q10: 100000 },
+      hasRdExpenses: true,
+      rdExpenses: [85622, 73213, 56052, 42740],
+    };
+
+    const result = finCalcs.calculateOperatingMargin(company);
+
+    expect(result).toBeCloseTo((128287 / 500000) * 100, 4);
+  });
+
+  test('With no past years of R&D there is nothing to capitalize', () => {
+    const company = {
+      revenues: { Q10: 100 },
+      ebit: { Q10: 10 },
+      hasRdExpenses: true,
+      rdExpenses: [50],
+    };
+
+    const result = finCalcs.calculateOperatingMargin(company);
+
+    expect(result).toBeCloseTo(10, 2);
+  });
+
   test('With R&D - protects from NaN', () => {
     const company = {
       revenues: {
@@ -1005,7 +1049,8 @@ describe('calculateSalesCapRatio', () => {
       rdExpenses: [50, 100, 100, 100],
     };
 
-    const expected = 0.5;
+    // Invested capital = 100 + 100 - 100 + (50 + 100 * 2/3 + 100 * 1/3) = 250
+    const expected = 0.4;
 
     const result = finCalcs.calculateSalesCapRatio(company);
 
@@ -1087,6 +1132,22 @@ describe('calculateInvestedCapital', () => {
     expect(Number.isFinite(result)).toBe(true);
   });
 
+  test("Matches Damodaran's R&D converter", () => {
+    // 'R& D converter' sheet of fcffsimpleginzu.xlsx, 'Value of Research
+    // Asset' = 85622 + 73213 * 2/3 + 56052 * 1/3 = 153114.67
+    const company = {
+      equity: { Q10: 0 },
+      debt: { Q10: 0 },
+      cash: { Q10: 0 },
+      hasRdExpenses: true,
+      rdExpenses: [85622, 73213, 56052, 42740],
+    };
+
+    const result = finCalcs.calculateInvestedCapital(company);
+
+    expect(result).toBeCloseTo(153114.67, 2);
+  });
+
   test('With R&D', () => {
     const company = {
       equity: {
@@ -1102,7 +1163,9 @@ describe('calculateInvestedCapital', () => {
       rdExpenses: [50, 100, 100, 100],
     };
 
-    const expected = 200;
+    // Research asset = 50 + 100 * 2/3 + 100 * 1/3 = 150
+    // Invested capital = 100 + 100 - 100 + 150
+    const expected = 250;
 
     const result = finCalcs.calculateInvestedCapital(company);
 
@@ -1157,7 +1220,10 @@ describe('calculateReturnOnCapital', () => {
       rdExpenses: [50, 100, 100, 100],
     };
 
-    const expected = 4.5;
+    // Adjusted EBIT = 10 + 50 - (100 + 100 + 100) / 3 = -40
+    // Invested capital = 100 + 100 - 100 + (50 + 100 * 2/3 + 100 * 1/3) = 250
+    // ROC = -40 * (1 - 0.1) / 250
+    const expected = -14.4;
 
     const result = finCalcs.calculateReturnOnCapital(company);
 
@@ -1317,6 +1383,23 @@ describe('projectEbit', () => {
     for (let i = 0; i < expected.length; ++i) {
       expect(result[i]).toBeCloseTo(expected[i], 2);
     }
+  });
+});
+
+describe('projectEbit with R&D', () => {
+  test("The base year matches Damodaran's adjusted operating income", () => {
+    // 'Valuation output'!B5 of fcffsimpleginzu.xlsx adds the R&D converter's
+    // adjustment (28287) to reported EBIT.
+    const company = {
+      ebit: { Q10: 100000 },
+      hasRdExpenses: true,
+      rdExpenses: [85622, 73213, 56052, 42740],
+    };
+
+    const result = finCalcs.projectEbit(company, [500, 600], [10, 20]);
+
+    expect(result[0]).toBeCloseTo(128287, 4);
+    expect(result[1]).toBeCloseTo(120, 4);
   });
 });
 
@@ -1806,16 +1889,36 @@ describe('calculateValueOfOptions', () => {
       optionMaturity: 3,
       impliedVol: 20,
       hasOptions: true,
+      optionOutstanding: 1,
     };
 
     const rfr = 0.04;
 
+    // d1 = (ln(100 / 80) + (0.04 + 0.2^2 / 2) * 3) / (0.2 * sqrt(3)) = 1.16378
+    // d2 = d1 - 0.2 * sqrt(3) = 0.81737
+    // C = 100 * N(d1) - 80 * e^(-0.04 * 3) * N(d2) = 87.774 - 56.276
     const expected = 31.498;
 
     const result = finCalcs.calculateValueOfOptions(company, rfr);
 
-    expect(result).toBeCloseTo(expected, 0);
+    expect(result).toBeCloseTo(expected, 2);
     expect(Number.isFinite(result)).toBe(true);
+  });
+  test('Values every option outstanding', () => {
+    // As 'Option value'!B29 of fcffsimpleginzu.xlsx: value per option (31.498,
+    // above) times the number of options outstanding.
+    const company = {
+      stockPrice: 100,
+      optionStrike: 80,
+      optionMaturity: 3,
+      impliedVol: 20,
+      hasOptions: true,
+      optionOutstanding: 10,
+    };
+
+    const result = finCalcs.calculateValueOfOptions(company, 0.04);
+
+    expect(result).toBeCloseTo(314.98, 1);
   });
   test('No Company Options -> No Option Value', () => {
     const company = {
@@ -1832,5 +1935,42 @@ describe('calculateValueOfOptions', () => {
 
     expect(result).toBeCloseTo(expected, 0);
     expect(Number.isFinite(result)).toBe(true);
+  });
+});
+
+describe('Yes/No toggles stored as strings', () => {
+  const company = {
+    revenues: { Q10: 100 },
+    ebit: { Q10: 10 },
+    equity: { Q10: 100 },
+    debt: { Q10: 0 },
+    cash: { Q10: 0 },
+    rdExpenses: [50, 10, 10],
+    stockPrice: 100,
+    optionStrike: 80,
+    optionMaturity: 3,
+    impliedVol: 20,
+    optionOutstanding: 10,
+  };
+
+  test('"No" turns the R&D adjustment off', () => {
+    const noRd = { ...company, hasRdExpenses: 'No' };
+
+    expect(finCalcs.calculateOperatingMargin(noRd)).toBeCloseTo(10, 2);
+    expect(finCalcs.calculateInvestedCapital(noRd)).toBeCloseTo(100, 2);
+  });
+
+  test('"Yes" turns the R&D adjustment on', () => {
+    const withRd = { ...company, hasRdExpenses: 'Yes' };
+
+    // EBIT = 10 + 50 - (10 + 10) / 2; capital = 100 + 50 + 10 * 1/2
+    expect(finCalcs.calculateOperatingMargin(withRd)).toBeCloseTo(50, 2);
+    expect(finCalcs.calculateInvestedCapital(withRd)).toBeCloseTo(155, 2);
+  });
+
+  test('"No" turns option value off', () => {
+    const noOptions = { ...company, hasOptions: 'No' };
+
+    expect(finCalcs.calculateValueOfOptions(noOptions, 0.04)).toBe(0);
   });
 });
