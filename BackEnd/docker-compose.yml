@@ -14,6 +14,7 @@ services:
       - '127.0.0.1:8001:3000'
     env_file:
       - .env
+    # overrides SQLITE_DB in .env: the database has to be in the mounted directory
     environment:
       SQLITE_DB: data/ginzu.db
     restart: unless-stopped
