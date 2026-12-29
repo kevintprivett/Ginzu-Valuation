@@ -8,8 +8,13 @@ from pydantic import BaseModel, Field, field_validator
 Various submodels for final output model
 """
 class QuarterlyYearly(BaseModel):
-    Q10: float = 0
-    K10: float = 0
+    """A value of None could not be found in the filings. It is not zero."""
+    Q10: Optional[float] = None
+    K10: Optional[float] = None
+
+class EstimateFlags(BaseModel):
+    Q10: bool = False
+    K10: bool = False
 
 class YesNo(str, Enum):
     YES = "Yes"
@@ -27,6 +32,7 @@ class Ticker(BaseModel):
 
     revenues: QuarterlyYearly
     ebit: QuarterlyYearly
+    ebitEstimated: EstimateFlags
     interestExpense: QuarterlyYearly
     equity: QuarterlyYearly
     debt: QuarterlyYearly
@@ -34,9 +40,9 @@ class Ticker(BaseModel):
     nonOperatingAssets: QuarterlyYearly
     minorityInterests: QuarterlyYearly
 
-    nol: float
-    taxRateEffective: float
-    shares: float
+    nol: Optional[float]
+    taxRateEffective: Optional[float]
+    shares: Optional[float]
 
     hasRdExpenses: YesNo = "No"
     rdExpenses: list[float] = Field(default_factory=list)
