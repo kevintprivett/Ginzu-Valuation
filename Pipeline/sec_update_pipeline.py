@@ -13,7 +13,7 @@ import argparse
 import requests
 from dotenv import load_dotenv
 
-from sec_models import Ticker, QuarterlyYearly
+from sec_models import Ticker, QuarterlyYearly, EstimateFlags
 import sec_utils
 
 REPO_DIR = Path(__file__).resolve().parent.parent
@@ -23,6 +23,11 @@ TICKER_FILE = REPO_DIR / 'common' / 'ticker.txt'
 TICKER_INDUSTRY_FILE = REPO_DIR / 'common' / 'ticker_industry_map.json'
 
 logger = logging.getLogger(__name__)
+
+PRETAX_INCOME_METRIC = (
+    'IncomeLossFromContinuingOperationsBeforeIncomeTaxes'
+    'ExtraordinaryItemsNoncontrollingInterest'
+)
 
 # Companies that moved to a new CIK: (old, new). Until the new one has filed a
 # 10-K, it needs the old one's history.
@@ -74,35 +79,57 @@ Args:
 
 Returns:
     (year_val: float, quarter_val: float): returns the relevant yearly and
-        quarterly values. A value that could not be found is 0.
+        quarterly values. A value that could not be found is None.
 """
 def quarterly_yearly_transform(raw_data, periods, handle_ttm=False):
     records = sec_utils.parse_records(raw_data)
 
     if handle_ttm:
-        year_val, quarter_val = sec_utils.calculate_ttm(records, periods)
+        return sec_utils.calculate_ttm(records, periods)
 
-        # one without the other can't be compared
-        if year_val is None or quarter_val is None:
-            logger.debug("Not enough data found, defaulting to zero")
-            return 0, 0
+    return sec_utils.balance_sheet_values(records, periods)
 
-        return year_val, quarter_val
+"""
+Adds the parts of a sum. A part that wasn't found counts as zero, unless none
+were, in which case the sum is None.
+"""
+def total(*values):
+    found = [e for e in values if e is not None]
+    return sum(found) if found else None
 
-    year_val, quarter_val = sec_utils.balance_sheet_values(records, periods)
-
-    return year_val or 0, quarter_val or 0
+"""
+Converts to millions, leaving a missing value as it is.
+"""
+def to_millions(value):
+    return None if value is None else value / 1_000_000
 
 """
 Picks the first (year, quarter) pair with both values. If there is none, prefers
 one that has the latest quarter.
 """
 def first_reported(pairs):
-    return max(pairs, key=lambda pair: (pair[1] != 0, pair[0] != 0))
+    return max(pairs, key=lambda pair: (
+        bool(pair[1]), bool(pair[0]), pair[1] is not None, pair[0] is not None
+    ))
+
+"""
+Fills each period that a (year, quarter) pair lacks from the other pairs,
+preferring a value that isn't zero.
+"""
+def fill_gaps(chosen, others):
+    def fill(value, alternatives):
+        found = [e for e in (value, *alternatives) if e is not None]
+        return next((e for e in found if e), 0) if found else None
+
+    return tuple(
+        fill(value, [other[i] for other in others])
+        for i, value in enumerate(chosen)
+    )
 
 """
 Extracts the most recent datapoint from a raw field: a quarter, a full year or a
-balance sheet item, but not a partial year.
+balance sheet item, but not a partial year. Anything from before the last fiscal
+year end is out of date.
 
 Args:
     raw_data: JSON list to be extracted from
@@ -110,18 +137,18 @@ Args:
 
 Returns:
     float: the most recent val from a valid entry.  If no valid entry can be found
-        returns 0.
+        returns None.
 """
 def recent_transform(raw_data, periods):
     records = [
         e for e in sec_utils.parse_records(raw_data)
-        if e.end.year >= periods.year_end.year - 2
+        if e.end >= periods.year_end - sec_utils.TOLERANCE
         and e.days not in sec_utils.YEAR_TO_DATE_DAYS
     ]
 
     if not records:
-        logger.debug("No valid records found, defaulting to zero")
-        return 0
+        logger.debug("No valid records found")
+        return None
 
     return records[0].val
 
@@ -157,11 +184,19 @@ Args:
     periods: FiscalPeriods of the company
 
 Returns:
-    (year_val: float, quarter_val: float)
+    (year_val: float, quarter_val: float): None if no debt was found
 """
 def borrowings_transform(raw_data, periods):
-    def values(metric):
-        return quarterly_yearly_transform(get_metric(raw_data, metric), periods)
+    # what was found of each part, to tell a debt of zero from a missing one
+    found = []
+
+    def values(metric, is_part=True):
+        pair = quarterly_yearly_transform(get_metric(raw_data, metric), periods)
+
+        if is_part:
+            found.append(pair)
+
+        return tuple(e or 0 for e in pair)
 
     def add(a, b):
         return a[0] + b[0], a[1] + b[1]
@@ -174,13 +209,13 @@ def borrowings_transform(raw_data, periods):
 
     # LongTermDebt should include the current part, but some companies (e.g. TSLA)
     # leave it out. The carrying amount of all debt shows which one it is.
-    total = add(long_term, paper)
-    carrying_amount = values('DebtInstrumentCarryingAmount')[1]
+    long_term_with_paper = add(long_term, paper)
+    carrying_amount = values('DebtInstrumentCarryingAmount', is_part=False)[1]
     with_current = add(long_term, debt_current)
 
     if long_term[1] and debt_current[1] and carrying_amount \
             and abs(with_current[1] - carrying_amount) < 0.01 * carrying_amount:
-        total = with_current
+        long_term_with_paper = with_current
 
     if any(long_term_current):
         current = first_reported([add(long_term_current, paper), debt_current])
@@ -196,14 +231,33 @@ def borrowings_transform(raw_data, periods):
     # each option needs long-term debt, or else it's only a part of the total
     options = [
         option for part, option in (
-            (long_term, total),
+            (long_term, long_term_with_paper),
             (noncurrent, add(current, noncurrent)),
             (fair_value, add(fair_value, paper))
         )
         if part[1]
     ]
 
-    return first_reported(options or [total, current])
+    # the option chosen above can lack a period that another one has
+    result = fill_gaps(
+        first_reported(options or [long_term_with_paper, current]),
+        [
+            tuple(value if part[i] else None for i, value in enumerate(option))
+            for part, option in (
+                (long_term, long_term_with_paper),
+                (noncurrent, add(current, noncurrent)),
+                (fair_value, add(fair_value, paper))
+            )
+        ]
+    )
+
+    def or_missing(value, parts):
+        parts = [e for e in parts if e is not None]
+
+        # zero is only real if every part that was found is zero
+        return value if value or (parts and not any(parts)) else None
+
+    return tuple(or_missing(*pair) for pair in zip(result, zip(*found)))
 
 """
 Transform step of pipeline.
@@ -249,7 +303,7 @@ def transform(raw_data, today=None):
         'RevenueFromContractWithCustomerIncludingAssessedTax'
     ]
 
-    rev_year, rev_quarter = 0, 0
+    rev_year, rev_quarter = None, None
 
     for metric in rev_try:
         rev_year, rev_quarter = quarterly_yearly_transform(
@@ -258,7 +312,7 @@ def transform(raw_data, today=None):
             handle_ttm=True
         )
 
-        if rev_year != 0 and rev_quarter != 0:
+        if rev_year and rev_quarter:
             break
     else:
         rev_year, rev_quarter = sec_utils.calculate_ttm_after_metric_change(
@@ -276,39 +330,43 @@ def transform(raw_data, today=None):
     logger.debug('rev 10k: %s', rev_year)
     logger.debug('rev 10q: %s', rev_quarter)
 
-    ebit_year, ebit_quarter = quarterly_yearly_transform(
-        get_metric(raw_data, 'OperatingIncomeLoss'),
-        periods,
-        handle_ttm=True
-    )
-
-    # final numbers should be in millions
-    ebit_year /= 1_000_000
-    ebit_quarter /= 1_000_000
-
-    logger.debug('ebit 10k: %s', ebit_year)
-    logger.debug('ebit 10q: %s', ebit_quarter)
-
-    intexp_try = [
-        'InterestExpense',
-        'InterestExpenseNonoperating'
-    ]
-
-    intexp_year, intexp_quarter = 0, 0
-
-    for metric in intexp_try:
-        intexp_year, intexp_quarter = quarterly_yearly_transform(
+    def ttm(metric):
+        return quarterly_yearly_transform(
             get_metric(raw_data, metric),
             periods,
             handle_ttm=True
         )
 
-        if intexp_year != 0 and intexp_quarter != 0:
-            break
+    # per period, the first of the two that has a value, preferring one not zero
+    intexp_year, intexp_quarter = (
+        next((e for e in values if e), 0 if 0 in values else None)
+        for values in zip(
+            ttm('InterestExpense'),
+            ttm('InterestExpenseNonoperating')
+        )
+    )
+
+    ebit = list(ttm('OperatingIncomeLoss'))
+    ebit_estimated = [False, False]
+
+    # some companies (e.g. XOM) don't report operating income. This runs high,
+    # because it includes non-operating items such as affiliates' profits
+    for i, (pretax, interest) in enumerate(
+        zip(ttm(PRETAX_INCOME_METRIC), (intexp_year, intexp_quarter))
+    ):
+        if ebit[i] is None and None not in (pretax, interest):
+            ebit[i] = pretax + interest
+            ebit_estimated[i] = True
 
     # final numbers should be in millions
-    intexp_year /= 1_000_000
-    intexp_quarter /= 1_000_000
+    ebit_year, ebit_quarter = map(to_millions, ebit)
+
+    logger.debug('ebit 10k: %s', ebit_year)
+    logger.debug('ebit 10q: %s', ebit_quarter)
+
+    # final numbers should be in millions
+    intexp_year = to_millions(intexp_year)
+    intexp_quarter = to_millions(intexp_quarter)
 
     logger.debug('intexp 10k: %s', intexp_year)
     logger.debug('intexp 10q: %s', intexp_quarter)
@@ -319,8 +377,8 @@ def transform(raw_data, today=None):
     )
 
     # final numbers should be in millions
-    equity_year /= 1_000_000
-    equity_quarter /= 1_000_000
+    equity_year = to_millions(equity_year)
+    equity_quarter = to_millions(equity_quarter)
 
     logger.debug("equity 10k: %s", equity_year)
     logger.debug("equity 10q: %s", equity_quarter)
@@ -337,24 +395,26 @@ def transform(raw_data, today=None):
         periods
     )
 
-    debt_year = borrowings_year + debt_lease_year + debt_lease_nc_year
-    debt_quarter = borrowings_quarter + debt_lease_quarter + debt_lease_nc_quarter
-
     # final numbers should be in millions
-    debt_year /= 1_000_000
-    debt_quarter /= 1_000_000
+    debt_year = to_millions(
+        total(borrowings_year, debt_lease_year, debt_lease_nc_year)
+    )
+    debt_quarter = to_millions(
+        total(borrowings_quarter, debt_lease_quarter, debt_lease_nc_quarter)
+    )
 
     logger.debug("debt 10k: %s", debt_year)
     logger.debug("debt 10q: %s", debt_quarter)
 
-    cash_year, cash_quarter = first_reported([
+    cash = [
         quarterly_yearly_transform(get_metric(raw_data, metric), periods)
         for metric in (
             'CashAndCashEquivalentsAtCarryingValue',
             'CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents',
             'CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsIncludingDisposalGroupAndDiscontinuedOperations'
         )
-    ])
+    ]
+    cash_year, cash_quarter = fill_gaps(first_reported(cash), cash)
 
     sec_cur_year, sec_cur_quarter = quarterly_yearly_transform(
         get_metric(raw_data, 'MarketableSecuritiesCurrent'),
@@ -371,13 +431,13 @@ def transform(raw_data, today=None):
         periods
     )
 
-    cash_sec_year = cash_year + sec_cur_year + sec_noncur_year + sec_inv_year
-    cash_sec_quarter = cash_quarter + sec_cur_quarter + sec_inv_quarter \
-                       + sec_noncur_quarter
-
     # final numbers should be in millions
-    cash_sec_year /= 1_000_000
-    cash_sec_quarter /= 1_000_000
+    cash_sec_year = to_millions(
+        total(cash_year, sec_cur_year, sec_noncur_year, sec_inv_year)
+    )
+    cash_sec_quarter = to_millions(
+        total(cash_quarter, sec_cur_quarter, sec_noncur_quarter, sec_inv_quarter)
+    )
 
     logger.debug("cash & sec 10k: %s", cash_sec_year)
     logger.debug("cash & sec 10q: %s", cash_sec_quarter)
@@ -387,9 +447,10 @@ def transform(raw_data, today=None):
         periods
     )
 
-    # final numbers should be in millions
-    minority_year /= 1_000_000
-    minority_quarter /= 1_000_000
+    # a company without minority interests doesn't report any. Final numbers
+    # should be in millions
+    minority_year = to_millions(minority_year or 0)
+    minority_quarter = to_millions(minority_quarter or 0)
 
     logger.debug("minority 10k: %s", minority_year)
     logger.debug("minority 10q: %s", minority_quarter)
@@ -400,11 +461,12 @@ def transform(raw_data, today=None):
     )
 
     # final numbers are in percentage points
-    tax_rate *= 100
+    if tax_rate is not None:
+        tax_rate *= 100
 
     logger.debug("effective tax rate: %s", tax_rate)
 
-    shares = 0
+    shares = None
 
     # some companies without dilution (e.g. XOM) only report the basic count
     for metric in (
@@ -413,21 +475,22 @@ def transform(raw_data, today=None):
     ):
         shares = recent_transform(get_metric(raw_data, metric, 'shares'), periods)
 
-        if shares != 0:
+        if shares:
             break
 
     # final numbers should be in millions
-    shares /= 1_000_000
+    shares = to_millions(shares)
 
     logger.debug("share count: %s", shares)
 
+    # the gross loss. The tax asset is much smaller and can't stand in for it
     nol = recent_transform(
-        get_metric(raw_data, 'DeferredTaxAssetsOperatingLossCarryforwards'),
+        get_metric(raw_data, 'OperatingLossCarryforwards'),
         periods
     )
 
     # final numbers should be in millions
-    nol /= 1_000_000
+    nol = to_millions(nol)
 
     logger.debug("nol: %s", nol)
 
@@ -459,6 +522,10 @@ def transform(raw_data, today=None):
             Q10=ebit_quarter,
             K10=ebit_year
         ),
+        ebitEstimated=EstimateFlags(
+            Q10=ebit_estimated[1],
+            K10=ebit_estimated[0]
+        ),
         interestExpense=QuarterlyYearly(
             Q10=intexp_quarter,
             K10=intexp_year
@@ -475,10 +542,8 @@ def transform(raw_data, today=None):
             Q10=cash_sec_quarter,
             K10=cash_sec_year
         ),
-        nonOperatingAssets=QuarterlyYearly(
-            Q10=0,
-            K10=0
-        ),
+        # never computed
+        nonOperatingAssets=QuarterlyYearly(),
         minorityInterests=QuarterlyYearly(
             Q10=minority_quarter,
             K10=minority_year

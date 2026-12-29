@@ -28,6 +28,11 @@ const initialState = {
     Q10: 0,
     K10: 0,
   },
+  // true where the pipeline estimated EBIT from other figures
+  ebitEstimated: {
+    Q10: false,
+    K10: false,
+  },
   interestExpense: {
     Q10: 0,
     K10: 0,
@@ -241,6 +246,25 @@ const testCompany = {
   rfr: 4.0,
 };
 
+// The API sends null for a value it couldn't find in the SEC filings. Skip
+// those, so that the default stays in place
+const withoutMissing = (defaults, loaded) => {
+  const result = { ...defaults };
+
+  for (const [key, value] of Object.entries(loaded)) {
+    if (value === null) {
+      continue;
+    }
+
+    result[key] =
+      typeof value === 'object' && !Array.isArray(value)
+        ? withoutMissing(defaults?.[key], value)
+        : value;
+  }
+
+  return result;
+};
+
 const companySlice = createSlice({
   name: 'company',
   initialState,
@@ -249,6 +273,16 @@ const companySlice = createSlice({
     update(state, action) {
       const key = action.payload.key;
       const value = action.payload.value;
+
+      // an edited value is the user's, no longer an estimate. Valuations saved
+      // before there were estimates have no flags
+      if (key === 'ebit' && state.ebitEstimated) {
+        for (const period of ['Q10', 'K10']) {
+          if (value[period] !== state.ebit[period]) {
+            state.ebitEstimated[period] = false;
+          }
+        }
+      }
 
       state[key] = value;
     },
@@ -259,10 +293,7 @@ const companySlice = createSlice({
       return initialState;
     },
     updateTicker(_state, action) {
-      return {
-        ...initialState,
-        ...action.payload,
-      };
+      return withoutMissing(initialState, action.payload);
     },
   },
 });
