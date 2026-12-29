@@ -4,11 +4,12 @@ import { NodeCache } from '@cacheable/node-cache';
 import logger from './LoggerService.js';
 
 // { verbose: logger.debug }
-const db = new Database(process.env.SQLITE_DB);
+// Never create an empty database: fail to start if it is not there
+const db = new Database(process.env.SQLITE_DB, { fileMustExist: true });
 db.pragma('journal_mode = WAL');
 
 const cache = new NodeCache({
-  stdTTL: 60 * 60 * 1000, // 1 hour
+  stdTTL: 60 * 60, // 1 hour, in seconds
 });
 
 // acts as a cache for a given call
@@ -93,4 +94,4 @@ export const getTicker = (cik) => {
   });
 };
 
-process.on('SIGINT', () => db.close());
+export const closeDb = () => db.close();

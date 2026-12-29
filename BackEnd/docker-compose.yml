@@ -6,10 +6,15 @@ services:
     container_name: ginzu-backend
     volumes:
       - /var/log/Ginzu-Valuation:/var/log/Ginzu-Valuation
-      - ./ginzu.db:/ginzu/BackEnd/ginzu.db
+      # a directory, so the container and the pipeline share SQLite's -wal and -shm files
+      - ./data:/ginzu/BackEnd/data
       - ../common/ticker.txt:/ginzu/common/ticker.txt
     ports:
-      - '8001:3000'
+      # only the reverse proxy on the host connects to this
+      - '127.0.0.1:8001:3000'
     env_file:
       - .env
+    # overrides SQLITE_DB in .env: the database has to be in the mounted directory
+    environment:
+      SQLITE_DB: data/ginzu.db
     restart: unless-stopped
