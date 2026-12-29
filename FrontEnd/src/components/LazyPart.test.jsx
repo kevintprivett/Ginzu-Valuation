@@ -5,6 +5,10 @@ import { vi } from 'vitest';
 import LazyPart from './LazyPart';
 
 describe('LazyPart', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   test('shows the part once it has downloaded', async () => {
     const Part = lazy(() => Promise.resolve({ default: () => <p>chart</p> }));
 
@@ -31,9 +35,8 @@ describe('LazyPart', () => {
     );
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      "Couldn't load the charts. Reload the page to try again."
+      "Couldn't show the charts. Reload the page to try again."
     );
     expect(screen.getByText('rest of the page')).toBeDefined();
-    vi.restoreAllMocks();
   });
 });
