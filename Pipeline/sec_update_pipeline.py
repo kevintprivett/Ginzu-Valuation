@@ -113,8 +113,23 @@ def first_reported(pairs):
     ))
 
 """
+Fills each period that a (year, quarter) pair lacks from the other pairs,
+preferring a value that isn't zero.
+"""
+def fill_gaps(chosen, others):
+    def fill(value, alternatives):
+        found = [e for e in (value, *alternatives) if e is not None]
+        return next((e for e in found if e), 0) if found else None
+
+    return tuple(
+        fill(value, [other[i] for other in others])
+        for i, value in enumerate(chosen)
+    )
+
+"""
 Extracts the most recent datapoint from a raw field: a quarter, a full year or a
-balance sheet item, but not a partial year.
+balance sheet item, but not a partial year. Anything from before the last fiscal
+year end is out of date.
 
 Args:
     raw_data: JSON list to be extracted from
@@ -127,7 +142,7 @@ Returns:
 def recent_transform(raw_data, periods):
     records = [
         e for e in sec_utils.parse_records(raw_data)
-        if e.end.year >= periods.year_end.year - 2
+        if e.end >= periods.year_end - sec_utils.TOLERANCE
         and e.days not in sec_utils.YEAR_TO_DATE_DAYS
     ]
 
@@ -194,13 +209,13 @@ def borrowings_transform(raw_data, periods):
 
     # LongTermDebt should include the current part, but some companies (e.g. TSLA)
     # leave it out. The carrying amount of all debt shows which one it is.
-    both = add(long_term, paper)
+    long_term_with_paper = add(long_term, paper)
     carrying_amount = values('DebtInstrumentCarryingAmount', is_part=False)[1]
     with_current = add(long_term, debt_current)
 
     if long_term[1] and debt_current[1] and carrying_amount \
             and abs(with_current[1] - carrying_amount) < 0.01 * carrying_amount:
-        both = with_current
+        long_term_with_paper = with_current
 
     if any(long_term_current):
         current = first_reported([add(long_term_current, paper), debt_current])
@@ -216,14 +231,25 @@ def borrowings_transform(raw_data, periods):
     # each option needs long-term debt, or else it's only a part of the total
     options = [
         option for part, option in (
-            (long_term, both),
+            (long_term, long_term_with_paper),
             (noncurrent, add(current, noncurrent)),
             (fair_value, add(fair_value, paper))
         )
         if part[1]
     ]
 
-    result = first_reported(options or [both, current])
+    # the option chosen above can lack a period that another one has
+    result = fill_gaps(
+        first_reported(options or [long_term_with_paper, current]),
+        [
+            tuple(value if part[i] else None for i, value in enumerate(option))
+            for part, option in (
+                (long_term, long_term_with_paper),
+                (noncurrent, add(current, noncurrent)),
+                (fair_value, add(fair_value, paper))
+            )
+        ]
+    )
 
     def or_missing(value, parts):
         parts = [e for e in parts if e is not None]
@@ -380,14 +406,15 @@ def transform(raw_data, today=None):
     logger.debug("debt 10k: %s", debt_year)
     logger.debug("debt 10q: %s", debt_quarter)
 
-    cash_year, cash_quarter = first_reported([
+    cash = [
         quarterly_yearly_transform(get_metric(raw_data, metric), periods)
         for metric in (
             'CashAndCashEquivalentsAtCarryingValue',
             'CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents',
             'CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsIncludingDisposalGroupAndDiscontinuedOperations'
         )
-    ])
+    ]
+    cash_year, cash_quarter = fill_gaps(first_reported(cash), cash)
 
     sec_cur_year, sec_cur_quarter = quarterly_yearly_transform(
         get_metric(raw_data, 'MarketableSecuritiesCurrent'),

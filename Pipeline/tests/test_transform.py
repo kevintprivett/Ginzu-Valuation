@@ -229,3 +229,59 @@ def test_ebit_is_not_estimated_without_interest_expense():
 
     assert goog.ebit.model_dump() == {'Q10': None, 'K10': None}
     assert goog.ebitEstimated.model_dump() == {'Q10': False, 'K10': False}
+
+
+def test_figure_last_reported_before_the_fiscal_year_end_is_missing():
+    goog = company_facts(GOOG)
+    report(goog, 'OperatingLossCarryforwards', end='2024-12-31', val=20_000_000_000)
+
+    assert transform(goog).nol is None
+
+
+def only_debt_and_cash(raw_data, balances):
+    """Replaces every debt and cash figure with these (metric, end, value)s."""
+    gaap = raw_data['facts']['us-gaap']
+    for name in list(gaap):
+        if any(part in name for part in (
+            'Debt', 'CommercialPaper', 'OperatingLeaseLiability', 'Cash',
+            'MarketableSecurities', 'ShortTermInvestments'
+        )):
+            del gaap[name]
+
+    for metric, end, val in balances:
+        entries = gaap.setdefault(metric, {'units': {'USD': []}})['units']['USD']
+        entries.append({'end': end, 'val': val, 'form': '10-Q', 'filed': '2026-10-30'})
+
+
+def test_debt_reported_only_at_the_year_end_is_kept():
+    goog = company_facts(GOOG)
+    only_debt_and_cash(goog, [
+        ('LongTermDebtNoncurrent', '2025-12-31', 100_000_000),
+        ('DebtCurrent', '2025-12-31', 0),
+        ('DebtCurrent', '2026-09-30', 0),
+    ])
+
+    assert transform(goog).debt.model_dump() == {'K10': 100, 'Q10': 0}
+
+
+def test_cash_is_filled_from_another_metric_for_each_period():
+    goog = company_facts(GOOG)
+    only_debt_and_cash(goog, [
+        ('CashAndCashEquivalentsAtCarryingValue', '2026-09-30', 100_000_000),
+        ('CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents',
+         '2025-12-31', 50_000_000),
+    ])
+
+    assert transform(goog).cash.model_dump() == {'K10': 50, 'Q10': 100}
+
+
+def test_zero_cash_is_not_lost_to_a_metric_without_that_period():
+    goog = company_facts(GOOG)
+    only_debt_and_cash(goog, [
+        ('CashAndCashEquivalentsAtCarryingValue', '2025-12-31', 0),
+        ('CashAndCashEquivalentsAtCarryingValue', '2026-09-30', 0),
+        ('CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents',
+         '2025-12-31', 50_000_000),
+    ])
+
+    assert transform(goog).cash.model_dump() == {'K10': 50, 'Q10': 0}
