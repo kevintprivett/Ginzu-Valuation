@@ -10,7 +10,8 @@ services:
       - ./data:/ginzu/BackEnd/data
       - ../common/ticker.txt:/ginzu/common/ticker.txt
     ports:
-      - '8001:3000'
+      # only the reverse proxy on the host connects to this
+      - '127.0.0.1:8001:3000'
     env_file:
       - .env
     environment:

@@ -15,6 +15,10 @@ const limiter = rateLimit({
 
 const app = express();
 
+// One hop: the reverse proxy on the host. It appends the client's address to
+// X-Forwarded-For, so req.ip is the client and the rate limit is per client
+app.set('trust proxy', 1);
+
 app.use(helmet());
 app.use(limiter);
 app.use(compression());

@@ -19,4 +19,6 @@ Copy the .env.example to be a .env file and fill out the variables appropriately
 
 The docker container relies on having access to a /var/log/Ginzu-Valuation folder, an existing database at data/ginzu.db in the BackEnd folder (the backend won't create one), and a ticker.txt file in ../common/ticker.
 
+The backend listens on 127.0.0.1:8001 and expects one reverse proxy on the host, which must add the client's address to X-Forwarded-For. If there is a CDN in front of that proxy, configure the proxy to take the client's address from the CDN, or all visitors behind one CDN server share a rate limit.
+
 If you add the appropriate secrets to github, the [deploy_backend.yml] workflow will deploy this backend when manually triggered.
