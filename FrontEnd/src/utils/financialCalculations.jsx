@@ -580,7 +580,7 @@ export const calculateInvestedCapital = (company) => {
 /*
  * Calculates the Return on Capital (ROC) after tax.
  *
- * Accepts as input the company object (object), utilizing the most recent ebit
+ * Accepts as input the company object (object), utilizing the adjusted EBIT
  * and the current effective tax rate. The company object is passed to a helper
  * function that calculates invested capital.
  *
@@ -755,8 +755,8 @@ export const projectOperatingMargin = (company) => {
 /*
  * Projects the annual EBIT over the next 10 years.
  *
- * Accepts as input the company object (object), with the most recent ebit
- * being used, the projectedRevenue (number[]), and the
+ * Accepts as input the company object (object), with the adjusted EBIT used
+ * for the base year, the projectedRevenue (number[]), and the
  * projectedOperatingMargin (number[]).
  *
  * Returns an array (number[]) of projected annual EBIT (in millions).

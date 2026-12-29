@@ -905,6 +905,7 @@ describe('calculateOperatingMargin', () => {
     expect(result).toBeCloseTo(expected, 2);
     expect(Number.isFinite(result)).toBe(true);
   });
+
   test('Protects from NaN', () => {
     const company = {
       revenues: {
@@ -940,6 +941,7 @@ describe('calculateOperatingMargin', () => {
     expect(result).toBeCloseTo(expected, 2);
     expect(Number.isFinite(result)).toBe(true);
   });
+
   test('With flat R&D the margin does not change', () => {
     // Amortization of the past four years (10 / 4 each) equals the current
     // year's expense of 10, so there is no adjustment: 20 / 100.
@@ -1049,6 +1051,7 @@ describe('calculateSalesCapRatio', () => {
       rdExpenses: [50, 100, 100, 100],
     };
 
+    // As 'Valuation output'!B39 of fcffsimpleginzu.xlsx:
     // Invested capital = 100 + 100 - 100 + (50 + 100 * 2/3 + 100 * 1/3) = 250
     const expected = 0.4;
 
@@ -1163,6 +1166,7 @@ describe('calculateInvestedCapital', () => {
       rdExpenses: [50, 100, 100, 100],
     };
 
+    // As 'R& D converter'!D35 of fcffsimpleginzu.xlsx:
     // Research asset = 50 + 100 * 2/3 + 100 * 1/3 = 150
     // Invested capital = 100 + 100 - 100 + 150
     const expected = 250;
@@ -1220,6 +1224,7 @@ describe('calculateReturnOnCapital', () => {
       rdExpenses: [50, 100, 100, 100],
     };
 
+    // As 'Valuation output'!B5 and B39 of fcffsimpleginzu.xlsx:
     // Adjusted EBIT = 10 + 50 - (100 + 100 + 100) / 3 = -40
     // Invested capital = 100 + 100 - 100 + (50 + 100 * 2/3 + 100 * 1/3) = 250
     // ROC = -40 * (1 - 0.1) / 250
@@ -1904,6 +1909,7 @@ describe('calculateValueOfOptions', () => {
     expect(result).toBeCloseTo(expected, 2);
     expect(Number.isFinite(result)).toBe(true);
   });
+
   test('Values every option outstanding', () => {
     // As 'Option value'!B29 of fcffsimpleginzu.xlsx: value per option (31.498,
     // above) times the number of options outstanding.
@@ -1920,6 +1926,7 @@ describe('calculateValueOfOptions', () => {
 
     expect(result).toBeCloseTo(314.98, 1);
   });
+
   test('No Company Options -> No Option Value', () => {
     const company = {
       stockPrice: 100,
