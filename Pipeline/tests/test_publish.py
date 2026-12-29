@@ -113,3 +113,7 @@ def test_company_that_moved_to_a_new_cik_keeps_its_history(db):
         'Q10': 4_523 + 29_727,
     }
     assert xom['shares'] == 4_140
+    # Exxon Mobil doesn't report operating income: pre-tax income plus interest
+    assert xom['ebitEstimated'] == {'K10': True, 'Q10': True}
+    assert xom['ebit'] == {'K10': 41_268 + 603,
+                           'Q10': 41_268 + 47_627 - 33_237 + 603 + 705 - 440}

@@ -1,4 +1,5 @@
 import { screen, act } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 import {
   renderWithProvider,
@@ -6,7 +7,7 @@ import {
 } from '../utils/testUtils.jsx';
 import FinancialsPanel from './FinancialsPanel';
 
-import { update } from '../reducers/companyReducer';
+import { update, updateAll, updateTicker } from '../reducers/companyReducer';
 
 describe('FinancialsPanel', async () => {
   let store;
@@ -96,5 +97,49 @@ describe('FinancialsPanel', async () => {
 
       expect(linkAfterEdgar).toBeDefined();
     });
+  });
+});
+
+describe('Estimated EBIT label', () => {
+  const load = () => {
+    const { store } = renderWithProvider(<FinancialsPanel />);
+    act(() => {
+      store.dispatch(
+        updateTicker({
+          ebit: { Q10: 10, K10: 8 },
+          ebitEstimated: { Q10: true, K10: false },
+        })
+      );
+    });
+    return store;
+  };
+
+  test('marks only the estimated value', () => {
+    load();
+
+    expect(screen.getAllByText('Estimated')).toHaveLength(1);
+  });
+
+  test('goes away when the user edits the value', async () => {
+    const user = userEvent.setup();
+    load();
+
+    await user.type(screen.getByDisplayValue('$10MM'), '{Backspace}5', {
+      initialSelectionStart: 3,
+      initialSelectionEnd: 3,
+    });
+
+    expect(screen.queryByText('Estimated')).toBeNull();
+  });
+
+  test('is absent for a valuation saved without the flag', () => {
+    const store = load();
+    const { ebitEstimated: _, ...saved } = store.getState().company;
+
+    act(() => {
+      store.dispatch(updateAll(saved));
+    });
+
+    expect(screen.queryByText('Estimated')).toBeNull();
   });
 });

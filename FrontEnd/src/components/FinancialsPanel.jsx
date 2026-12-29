@@ -44,7 +44,7 @@ const SimpleRow = ({ value, label, onChange, prefix, suffix }) => {
   );
 };
 
-const ObjectRow = ({ object, label, onChange, prefix, suffix }) => {
+const ObjectRow = ({ object, label, onChange, prefix, suffix, estimated }) => {
   return (
     <>
       <Grid size={4}>
@@ -55,6 +55,7 @@ const ObjectRow = ({ object, label, onChange, prefix, suffix }) => {
       <Grid size={4} align="center">
         <NumericFormat
           value={object['Q10']}
+          helperText={estimated?.['Q10'] ? 'Estimated' : undefined}
           prefix={prefix}
           suffix={suffix}
           thousandSeparator
@@ -68,6 +69,7 @@ const ObjectRow = ({ object, label, onChange, prefix, suffix }) => {
       <Grid size={4} align="center">
         <NumericFormat
           value={object['K10']}
+          helperText={estimated?.['K10'] ? 'Estimated' : undefined}
           prefix={prefix}
           suffix={suffix}
           thousandSeparator
@@ -202,6 +204,7 @@ const FinancialsPanel = () => {
         />
         <ObjectRow
           object={company['ebit']}
+          estimated={company['ebitEstimated']}
           label="Operating Income / EBIT"
           onChange={(property, value) =>
             handleObjectChange('ebit', value, property)
