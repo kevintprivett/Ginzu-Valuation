@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import {
@@ -6,6 +6,7 @@ import {
   testDigitalOnlyInput,
 } from '../utils/testUtils.jsx';
 import CompanyInfoPanel from './CompanyInfoPanel';
+import { update } from '../reducers/companyReducer';
 
 describe('CompanyInfoPanel', async () => {
   beforeEach(async () => {
@@ -66,5 +67,23 @@ describe('CompanyInfoPanel', async () => {
 
       expect(linkAfter).toBeDefined();
     });
+  });
+});
+
+describe('Date of valuation', () => {
+  test('shows the saved date and records a new one', async () => {
+    const user = userEvent.setup();
+    const { store } = renderWithProvider(<CompanyInfoPanel />);
+    act(() => {
+      store.dispatch(update({ key: 'valuationDate', value: '2025-03-14' }));
+    });
+
+    const [month] = screen.getAllByRole('spinbutton');
+    expect(month).toHaveTextContent('03');
+
+    await user.click(month);
+    await user.keyboard('11202024');
+
+    expect(store.getState().company.valuationDate).toBe('2024-11-20');
   });
 });

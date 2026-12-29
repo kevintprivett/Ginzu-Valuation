@@ -9,7 +9,7 @@ import {
   Box,
 } from '@mui/material';
 
-import { YesNo } from '../utils/Enums';
+import { YesNo, isYes } from '../utils/Enums';
 import { update } from '../reducers/companyReducer';
 import Options from '../components/Options';
 import RdExpenses from '../components/RdExpenses';
@@ -50,7 +50,7 @@ const MiscPanel = () => {
           </Typography>
           <FormControl>
             <RadioGroup
-              value={company.hasOptions}
+              value={isYes(company.hasOptions) ? YesNo.YES : YesNo.NO}
               onChange={(event) =>
                 handleChange('hasOptions', event.target.value)
               }
@@ -69,7 +69,7 @@ const MiscPanel = () => {
             </RadioGroup>
           </FormControl>
         </Stack>
-        {company.hasOptions === YesNo.YES && <Options />}
+        {isYes(company.hasOptions) && <Options />}
         <Stack direction="row" spacing={2} alignItems="center">
           <Typography
             variant="body1"
@@ -81,7 +81,7 @@ const MiscPanel = () => {
           </Typography>
           <FormControl>
             <RadioGroup
-              value={company.hasRdExpenses}
+              value={isYes(company.hasRdExpenses) ? YesNo.YES : YesNo.NO}
               onChange={(event) =>
                 handleChange('hasRdExpenses', event.target.value)
               }
@@ -100,7 +100,7 @@ const MiscPanel = () => {
             </RadioGroup>
           </FormControl>
         </Stack>
-        {company.hasRdExpenses === YesNo.YES && <RdExpenses />}
+        {isYes(company.hasRdExpenses) && <RdExpenses />}
       </Stack>
     </Box>
   );

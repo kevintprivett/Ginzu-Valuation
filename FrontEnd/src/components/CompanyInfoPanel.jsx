@@ -47,6 +47,13 @@ const CompanyInfoPanel = () => {
     );
   };
 
+  const handleDateChange = (date) => {
+    // While the year is being typed the picker reports years such as 0002
+    if (date?.isValid() && date.year() >= 1900) {
+      handleChange('valuationDate', date.format('YYYY-MM-DD'));
+    }
+  };
+
   const handleTickerGet = (ticker) => {
     getTicker(ticker)
       .then((data) => {
@@ -99,10 +106,8 @@ const CompanyInfoPanel = () => {
             <DemoContainer components={['DatePicker']}>
               <DatePicker
                 size="small"
-                value={dayjs(company.date)}
-                onChange={(newValue) =>
-                  handleChange('date', newValue.format('YYYY-MM-DD'))
-                }
+                value={dayjs(company.valuationDate)}
+                onChange={handleDateChange}
               />
             </DemoContainer>
           </LocalizationProvider>
