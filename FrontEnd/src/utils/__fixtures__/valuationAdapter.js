@@ -1,8 +1,8 @@
 // Every number the calculations produce for one company, in the layout of the
-// snapshots recorded before the math was separated from React
-import * as calc from './financialCalculations';
-import valueCompany from './valueCompany';
-import marketData from './marketData';
+// snapshots
+import * as calc from '../financialCalculations';
+import valueCompany from '../valueCompany';
+import marketData from '../marketData';
 
 export const valueCompanyAt = (company, riskFreeRate) => {
   const market = { ...marketData, riskFreeRate };

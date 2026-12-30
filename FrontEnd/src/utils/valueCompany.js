@@ -28,7 +28,7 @@ import {
  * Accepts the company object and the market data: what's in marketData.json
  * plus riskFreeRate, the current rate as a percentage (4.5% as 4.5). The
  * company's own long term rate is used instead where it overrides it. Without
- * a rate, the figures that depend on it come out as NaN or 0.
+ * a rate, the figures that depend on it come out as undefined, NaN or 0.
  *
  * Returns the yearly projections and the figures leading to value per share.
  * Money is in millions, except for value per share. Neither argument is changed.

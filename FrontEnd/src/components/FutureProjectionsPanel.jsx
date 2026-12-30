@@ -24,7 +24,6 @@ import {
   calculateReturnOnCapitalLong,
   calculateRiskFreeRateLong,
 } from '../utils/financialCalculations';
-import marketData from '../utils/marketData';
 import { rfrApi } from '../services/apiService';
 import LazyPart from './LazyPart';
 import useMarket from '../utils/useMarket';
@@ -389,7 +388,7 @@ const FutureProjectionsPanel = () => {
           override={company.overrides.taxRateEffectiveLong}
           label="Effective Tax Rate"
           currentYear={`${company.taxRateEffective.toFixed(2)}%`}
-          defaultLongValue={marketData.taxRate}
+          defaultLongValue={market.taxRate}
           handleValueChange={(value) =>
             handleChange('taxRateEffectiveLong', value)
           }

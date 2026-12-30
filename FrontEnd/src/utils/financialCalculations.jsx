@@ -844,7 +844,7 @@ export const projectTaxExpense = (
 /*
  * Projects the annual Reinvestment Expense over the next 10 years.
  *
- * Accepts the company object (object), in order to determine the override
+ * Accepts the company object (object) and the market data, in order to determine the override
  * selections for cocLong and rfrLong. Also accepts projectedRevenueGrowthRate
  * (number[]),  projectedRevenue (number[]), projectedEbit (number[]), and
  * projectedTaxExpense (number[]) as input.
@@ -908,7 +908,7 @@ export const projectInvestedCapital = (
 /*
  * Projects the annual Return on Invested Capital (ROIC) over the next 10 years.
  *
- * Accepts the company object (object), and accesses the overrides and long term
+ * Accepts the company object (object) and the market data, and accesses the overrides and long term
  * projections for risk free rate and cost of capital. Also accepts
  * projectedInvestedCapital (number[]), projectedEbit (number[]), and
  * projectedTaxExpenses (number[]) as input.
