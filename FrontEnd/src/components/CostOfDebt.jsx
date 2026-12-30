@@ -7,10 +7,12 @@ import { calculateValueOfDebt } from '../utils/financialCalculations';
 import CostOfDebtDirect from './CostOfDebtDirect';
 import CostOfDebtSynthetic from './CostOfDebtSynthetic';
 import CostOfDebtActual from './CostOfDebtActual';
+import useMarket from '../utils/useMarket';
 
 const CostOfDebt = () => {
   const dispatch = useDispatch();
   const company = useSelector((state) => state.company);
+  const market = useMarket();
 
   const handleChange = (key, value) => {
     dispatch(
@@ -40,7 +42,7 @@ const CostOfDebt = () => {
         </Typography>
         <Typography variant="body1">
           Estimated Value of Debt: $
-          {calculateValueOfDebt(company).toLocaleString('US-en', {
+          {calculateValueOfDebt(company, market).toLocaleString('US-en', {
             maximumFractionDigits: 2,
           })}
           MM

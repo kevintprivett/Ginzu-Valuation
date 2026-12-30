@@ -14,6 +14,7 @@ import {
 import marketData from './marketData';
 
 const rfr = 4.0;
+const market = { ...marketData, riskFreeRate: rfr };
 
 describe('calculateWeight', () => {
   beforeEach(() => {
@@ -82,7 +83,7 @@ describe('calculateCostOfCapital', () => {
     };
     const expected = 12.34;
 
-    const result = finCalcs.calculateCostOfCapital(company);
+    const result = finCalcs.calculateCostOfCapital(company, market);
 
     expect(result).toBe(expected);
     expect(Number.isFinite(result)).toBe(true);
@@ -114,7 +115,7 @@ describe('calculateCostOfCapital', () => {
     const expected =
       (firstEv * firstCoc + secondEv * secondCoc) / (firstEv + secondEv);
 
-    const result = finCalcs.calculateCostOfCapital(company);
+    const result = finCalcs.calculateCostOfCapital(company, market);
 
     expect(result).toBe(expected);
     expect(Number.isFinite(result)).toBe(true);
@@ -159,7 +160,7 @@ describe('calculateCostOfCapital', () => {
       (valueOfDebt / totalCapital) * cod +
       (valueOfPreferred / totalCapital) * cop;
 
-    const result = finCalcs.calculateCostOfCapital(company);
+    const result = finCalcs.calculateCostOfCapital(company, market);
 
     expect(result).toBeCloseTo(expected, 1);
     expect(Number.isFinite(result)).toBe(true);
@@ -182,7 +183,7 @@ describe('calculateCostOfCapital', () => {
 
     const expected = 0;
 
-    const result = finCalcs.calculateCostOfCapital(company);
+    const result = finCalcs.calculateCostOfCapital(company, market);
 
     expect(result).toBe(expected);
     expect(Number.isFinite(result)).toBe(true);
@@ -215,7 +216,7 @@ describe('calculateCostOfCapital', () => {
 
     const expected = 0;
 
-    const result = finCalcs.calculateCostOfCapital(company);
+    const result = finCalcs.calculateCostOfCapital(company, market);
 
     expect(result).toBeCloseTo(expected, 2);
     expect(Number.isFinite(result)).toBe(true);
@@ -236,7 +237,7 @@ describe('calculateCostOfEquity', () => {
 
     const expected = rfr + 12.34;
 
-    const result = finCalcs.calculateCostOfEquity(company);
+    const result = finCalcs.calculateCostOfEquity(company, market);
 
     expect(result).toBeCloseTo(expected, 2);
     expect(Number.isFinite(result)).toBe(true);
@@ -267,7 +268,7 @@ describe('calculateCostOfEquity', () => {
 
     const expected = rfr + leveredBeta * 12.34;
 
-    const result = finCalcs.calculateCostOfEquity(company);
+    const result = finCalcs.calculateCostOfEquity(company, market);
 
     expect(result).toBeCloseTo(expected, 2);
     expect(Number.isFinite(result)).toBe(true);
@@ -296,7 +297,7 @@ describe('calculateCostOfEquity', () => {
 
     const expected = rfr;
 
-    const result = finCalcs.calculateCostOfEquity(company);
+    const result = finCalcs.calculateCostOfEquity(company, market);
 
     expect(result).toBeCloseTo(expected, 2);
     expect(Number.isFinite(result)).toBe(true);
@@ -315,7 +316,7 @@ describe('calculateCostOfDebt', () => {
     };
     const expected = 12.34 * 0.9;
 
-    const result = finCalcs.calculateCostOfDebt(company);
+    const result = finCalcs.calculateCostOfDebt(company, market);
 
     expect(result).toBe(expected);
     expect(Number.isFinite(result)).toBe(true);
@@ -341,7 +342,7 @@ describe('calculateCostOfDebt', () => {
 
     const expected = (rfr + creditSpread) * 0.9;
 
-    const result = finCalcs.calculateCostOfDebt(company);
+    const result = finCalcs.calculateCostOfDebt(company, market);
 
     expect(result).toBeCloseTo(expected, 2);
     expect(Number.isFinite(result)).toBe(true);
@@ -361,7 +362,7 @@ describe('calculateCostOfDebt', () => {
 
     const expected = (rfr + creditSpread) * 0.9;
 
-    const result = finCalcs.calculateCostOfDebt(company);
+    const result = finCalcs.calculateCostOfDebt(company, market);
 
     expect(result).toBeCloseTo(expected, 2);
     expect(Number.isFinite(result)).toBe(true);
@@ -428,7 +429,7 @@ describe('calculateValueOfDebt', () => {
     };
     const expected = 100;
 
-    const result = finCalcs.calculateValueOfDebt(company);
+    const result = finCalcs.calculateValueOfDebt(company, market);
 
     expect(result).toBe(expected);
     expect(Number.isFinite(result)).toBe(true);
@@ -452,7 +453,7 @@ describe('calculateValueOfDebt', () => {
     };
     const expected = 0;
 
-    const result = finCalcs.calculateValueOfDebt(company);
+    const result = finCalcs.calculateValueOfDebt(company, market);
 
     expect(result).toBe(expected);
     expect(Number.isFinite(result)).toBe(true);
@@ -476,7 +477,7 @@ describe('calculateValueOfDebt', () => {
     };
     const expected = 0;
 
-    const result = finCalcs.calculateValueOfDebt(company);
+    const result = finCalcs.calculateValueOfDebt(company, market);
 
     expect(result).toBe(expected);
     expect(Number.isFinite(result)).toBe(true);
@@ -521,7 +522,7 @@ describe('calculateUnleveredBeta', () => {
     };
     const expected = 1.23;
 
-    const result = finCalcs.calculateUnleveredBeta(company);
+    const result = finCalcs.calculateUnleveredBeta(company, market);
 
     expect(result).toBe(expected);
     expect(Number.isFinite(result)).toBe(true);
@@ -535,7 +536,7 @@ describe('calculateUnleveredBeta', () => {
 
     const expected = marketData.industries[Industries.ADVERTISING]['Beta'];
 
-    const result = finCalcs.calculateUnleveredBeta(company);
+    const result = finCalcs.calculateUnleveredBeta(company, market);
 
     expect(result).toBe(expected);
     expect(Number.isFinite(result)).toBe(true);
@@ -570,7 +571,7 @@ describe('calculateUnleveredBeta', () => {
         secondBusinessEv * secondBusinessBeta) /
       (firstBusinessEv + secondBusinessEv);
 
-    const result = finCalcs.calculateUnleveredBeta(company);
+    const result = finCalcs.calculateUnleveredBeta(company, market);
 
     expect(result).toBe(expected);
     expect(Number.isFinite(result)).toBe(true);
@@ -593,7 +594,7 @@ describe('calculateUnleveredBeta', () => {
 
     const expected = 0;
 
-    const result = finCalcs.calculateUnleveredBeta(company);
+    const result = finCalcs.calculateUnleveredBeta(company, market);
 
     expect(result).toBe(expected);
     expect(Number.isFinite(result)).toBe(true);
@@ -608,7 +609,7 @@ describe('calculateErp', () => {
     };
     const expected = 12.34;
 
-    const result = finCalcs.calculateErp(company);
+    const result = finCalcs.calculateErp(company, market);
 
     expect(result).toBe(expected);
     expect(Number.isFinite(result)).toBe(true);
@@ -621,7 +622,7 @@ describe('calculateErp', () => {
 
     const expected = marketData.countries[Countries.UNITED_STATES]['ERP'];
 
-    const result = finCalcs.calculateErp(company);
+    const result = finCalcs.calculateErp(company, market);
 
     expect(result).toBe(expected);
     expect(Number.isFinite(result)).toBe(true);
@@ -648,7 +649,7 @@ describe('calculateErp', () => {
 
     const expected = (100 * firstCountryErp + 100 * secondCountryErp) / 200;
 
-    const result = finCalcs.calculateErp(company);
+    const result = finCalcs.calculateErp(company, market);
 
     expect(result).toBe(expected);
     expect(Number.isFinite(result)).toBe(true);
@@ -674,7 +675,7 @@ describe('calculateErp', () => {
 
     const expected = (100 * firstRegionErp + 100 * secondRegionErp) / 200;
 
-    const result = finCalcs.calculateErp(company);
+    const result = finCalcs.calculateErp(company, market);
 
     expect(result).toBe(expected);
     expect(Number.isFinite(result)).toBe(true);
@@ -697,7 +698,7 @@ describe('calculateErp', () => {
 
     const expected = 0;
 
-    const result = finCalcs.calculateErp(company);
+    const result = finCalcs.calculateErp(company, market);
 
     expect(result).toBe(expected);
     expect(Number.isFinite(result)).toBe(true);
@@ -720,7 +721,7 @@ describe('calculateErp', () => {
 
     const expected = 0;
 
-    const result = finCalcs.calculateErp(company);
+    const result = finCalcs.calculateErp(company, market);
 
     expect(result).toBe(expected);
     expect(Number.isFinite(result)).toBe(true);
@@ -740,7 +741,7 @@ describe('calculateSyntheticRating', () => {
     };
     const expected = DebtRatings.AAA;
 
-    const result = finCalcs.calculateSyntheticRating(company);
+    const result = finCalcs.calculateSyntheticRating(company, market);
 
     expect(result).toBe(expected);
     expect(typeof result === 'string').toBe(true);
@@ -758,7 +759,7 @@ describe('calculateSyntheticRating', () => {
     };
     const expected = DebtRatings.D;
 
-    const result = finCalcs.calculateSyntheticRating(company);
+    const result = finCalcs.calculateSyntheticRating(company, market);
 
     expect(result).toBe(expected);
     expect(typeof result === 'string').toBe(true);
@@ -776,7 +777,7 @@ describe('calculateSyntheticRating', () => {
     };
     const expected = DebtRatings.AAA;
 
-    const result = finCalcs.calculateSyntheticRating(company);
+    const result = finCalcs.calculateSyntheticRating(company, market);
 
     expect(result).toBe(expected);
     expect(typeof result === 'string').toBe(true);
@@ -794,7 +795,7 @@ describe('calculateSyntheticRating', () => {
     };
     const expected = DebtRatings.D;
 
-    const result = finCalcs.calculateSyntheticRating(company);
+    const result = finCalcs.calculateSyntheticRating(company, market);
 
     expect(result).toBe(expected);
     expect(typeof result === 'string').toBe(true);
@@ -1309,7 +1310,7 @@ describe('projectRevenueGrowthRate', () => {
 
     const expected = [10, 10, 20, 20, 20, 20, 22, 24, 26, 28, 30, 30];
 
-    const result = finCalcs.projectRevenueGrowthRate(company);
+    const result = finCalcs.projectRevenueGrowthRate(company, market);
 
     for (let i = 0; i < expected.length; ++i) {
       expect(result[i]).toBeCloseTo(expected[i], 2);
@@ -1420,7 +1421,7 @@ describe('projectTaxRate', () => {
 
     const expected = [10, 10, 10, 10, 10, 10, 12, 14, 16, 18, 20, 20];
 
-    const result = finCalcs.projectTaxRate(company);
+    const result = finCalcs.projectTaxRate(company, market);
 
     for (let i = 0; i < expected.length; ++i) {
       expect(result[i]).toBeCloseTo(expected[i], 2);
@@ -1508,6 +1509,7 @@ describe('projectReinvestmentExpense', () => {
 
     const result = finCalcs.projectReinvestmentExpense(
       company,
+      market,
       revGrowth,
       rev,
       ebit,
@@ -1604,7 +1606,7 @@ describe('projectRoic', () => {
       10,
     ];
 
-    const result = finCalcs.projectRoic(company, capital, ebit, tax);
+    const result = finCalcs.projectRoic(company, market, capital, ebit, tax);
 
     for (let i = 0; i < expected.length; ++i) {
       expect(result[i]).toBeCloseTo(expected[i], 2);
@@ -1639,7 +1641,7 @@ describe('projectRoic', () => {
 
     const expected = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10];
 
-    const result = finCalcs.projectRoic(company, capital, ebit, tax);
+    const result = finCalcs.projectRoic(company, market, capital, ebit, tax);
 
     for (let i = 0; i < expected.length; ++i) {
       expect(result[i]).toBeCloseTo(expected[i], 2);
@@ -1733,7 +1735,7 @@ describe('projectCoc', () => {
 
     const expected = [NaN, 10, 10, 10, 10, 10, 12, 14, 16, 18, 20, 20];
 
-    const result = finCalcs.projectCoc(company);
+    const result = finCalcs.projectCoc(company, market);
 
     for (let i = 1; i < expected.length; ++i) {
       expect(result[i]).toBeCloseTo(expected[i], 2);
@@ -1895,16 +1897,15 @@ describe('calculateValueOfOptions', () => {
       impliedVol: 20,
       hasOptions: true,
       optionOutstanding: 1,
+      overrides: { rfrLong: false },
     };
-
-    const rfr = 0.04;
 
     // d1 = (ln(100 / 80) + (0.04 + 0.2^2 / 2) * 3) / (0.2 * sqrt(3)) = 1.16378
     // d2 = d1 - 0.2 * sqrt(3) = 0.81737
     // C = 100 * N(d1) - 80 * e^(-0.04 * 3) * N(d2) = 87.774 - 56.276
     const expected = 31.498;
 
-    const result = finCalcs.calculateValueOfOptions(company, rfr);
+    const result = finCalcs.calculateValueOfOptions(company, market);
 
     expect(result).toBeCloseTo(expected, 2);
     expect(Number.isFinite(result)).toBe(true);
@@ -1920,9 +1921,10 @@ describe('calculateValueOfOptions', () => {
       impliedVol: 20,
       hasOptions: true,
       optionOutstanding: 10,
+      overrides: { rfrLong: false },
     };
 
-    const result = finCalcs.calculateValueOfOptions(company, 0.04);
+    const result = finCalcs.calculateValueOfOptions(company, market);
 
     expect(result).toBeCloseTo(314.98, 1);
   });
@@ -1938,7 +1940,7 @@ describe('calculateValueOfOptions', () => {
 
     const expected = 0.0;
 
-    const result = finCalcs.calculateValueOfOptions(company, rfr);
+    const result = finCalcs.calculateValueOfOptions(company, market);
 
     expect(result).toBeCloseTo(expected, 0);
     expect(Number.isFinite(result)).toBe(true);
@@ -1978,6 +1980,6 @@ describe('Yes/No toggles stored as strings', () => {
   test('"No" turns option value off', () => {
     const noOptions = { ...company, hasOptions: 'No' };
 
-    expect(finCalcs.calculateValueOfOptions(noOptions, 0.04)).toBe(0);
+    expect(finCalcs.calculateValueOfOptions(noOptions, market)).toBe(0);
   });
 });

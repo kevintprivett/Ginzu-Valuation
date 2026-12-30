@@ -27,6 +27,7 @@ import {
 import marketData from '../utils/marketData';
 import { rfrApi } from '../services/apiService';
 import LazyPart from './LazyPart';
+import useMarket from '../utils/useMarket';
 
 const ProjectionChart = lazy(() => import('./ProjectionChart'));
 
@@ -265,6 +266,7 @@ const TitleRow = () => {
 const FutureProjectionsPanel = () => {
   const dispatch = useDispatch();
   const company = useSelector((state) => state.company);
+  const market = useMarket();
   const [chartSelect, setChartSelect] = useState('');
 
   const { data: rfrData, isLoading } = rfrApi.endpoints.getRfr.useQuery();
@@ -315,7 +317,7 @@ const FutureProjectionsPanel = () => {
           override={company.overrides.revenueGrowth}
           label="Revenue Growth Rate"
           currentYear={`${calculateRevenueGrowthRate(company).toFixed(2)}%`}
-          defaultLongValue={calculateLongRevenueGrowthRate(company)}
+          defaultLongValue={calculateLongRevenueGrowthRate(company, market)}
           handleValueChange={(property, value) =>
             handleObjectChange('revenueGrowth', value, property)
           }
@@ -358,8 +360,8 @@ const FutureProjectionsPanel = () => {
           value={company.cocLong}
           override={company.overrides.cocLong}
           label="Cost of Capital"
-          currentYear={`${calculateCostOfCapital(company).toFixed(2)}%`}
-          defaultLongValue={calculateCostOfCapitalLong(company)}
+          currentYear={`${calculateCostOfCapital(company, market).toFixed(2)}%`}
+          defaultLongValue={calculateCostOfCapitalLong(company, market)}
           handleValueChange={(value) => handleChange('cocLong', value)}
           handleOverrideChange={(value) =>
             handleObjectChange('overrides', value, 'cocLong')
@@ -373,7 +375,7 @@ const FutureProjectionsPanel = () => {
           override={company.overrides.rocLong}
           label="Return on Capital"
           currentYear={`${calculateReturnOnCapital(company).toFixed(2)}%`}
-          defaultLongValue={calculateReturnOnCapitalLong(company)}
+          defaultLongValue={calculateReturnOnCapitalLong(company, market)}
           handleValueChange={(value) => handleChange('rocLong', value)}
           handleOverrideChange={(value) =>
             handleObjectChange('overrides', value, 'rocLong')
@@ -403,7 +405,7 @@ const FutureProjectionsPanel = () => {
           override={company.overrides.rfrLong}
           label="Risk Free Rate"
           currentYear={`${rfr.toFixed(2)}%`}
-          defaultLongValue={calculateRiskFreeRateLong(company)}
+          defaultLongValue={calculateRiskFreeRateLong(company, market)}
           handleValueChange={(value) => handleChange('rfrLong', value)}
           handleOverrideChange={(value) =>
             handleObjectChange('overrides', value, 'rfrLong')

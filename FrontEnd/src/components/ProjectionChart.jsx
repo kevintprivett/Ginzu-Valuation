@@ -15,28 +15,23 @@ import {
   projectOperatingMargin,
   projectSalesCap,
   projectCoc,
-  projectRevenue,
-  projectEbit,
-  projectNol,
   projectTaxRate,
-  projectTaxExpense,
-  projectReinvestmentExpense,
-  projectInvestedCapital,
-  projectRoic,
 } from '../utils/financialCalculations';
-import marketData from '../utils/marketData';
+import valueCompany from '../utils/valueCompany';
+import useMarket from '../utils/useMarket';
 
 const ProjectionChart = ({ company, label }) => {
   const theme = useTheme();
+  const market = useMarket();
 
   const primaryColor = theme.palette.primary.main;
 
   let inputData;
-  let industryAverage = marketData.industries[company.industry];
+  let industryAverage = market.industries[company.industry];
   let unit = '%';
   switch (label) {
     case 'Revenue Growth Rate':
-      inputData = projectRevenueGrowthRate(company);
+      inputData = projectRevenueGrowthRate(company, market);
       inputData = inputData.slice(0, inputData.length - 1);
       industryAverage = industryAverage['Revenue Growth Rate'];
       break;
@@ -52,52 +47,17 @@ const ProjectionChart = ({ company, label }) => {
       unit = '';
       break;
     case 'Cost of Capital':
-      inputData = projectCoc(company);
+      inputData = projectCoc(company, market);
       inputData = inputData.slice(0, inputData.length - 1);
       industryAverage = industryAverage['Cost of Capital'];
       break;
-    case 'Return on Capital': {
-      const projectedRevenueGrowthRate = projectRevenueGrowthRate(company);
-      const projectedRevenue = projectRevenue(
-        company,
-        projectedRevenueGrowthRate
-      );
-      const projectedOperatingMargin = projectOperatingMargin(company);
-      const projectedEbit = projectEbit(
-        company,
-        projectedRevenue,
-        projectedOperatingMargin
-      );
-      const projectedNol = projectNol(company, projectedEbit);
-      const projectedTaxRate = projectTaxRate(company);
-      const projectedTaxExpense = projectTaxExpense(
-        projectedEbit,
-        projectedTaxRate,
-        projectedNol
-      );
-      const projectedReinvestmentExpense = projectReinvestmentExpense(
-        company,
-        projectedRevenueGrowthRate,
-        projectedRevenue,
-        projectedEbit,
-        projectedTaxExpense
-      );
-      const projectedInvestedCapital = projectInvestedCapital(
-        company,
-        projectedReinvestmentExpense
-      );
-      inputData = projectRoic(
-        company,
-        projectedInvestedCapital,
-        projectedEbit,
-        projectedTaxExpense
-      );
+    case 'Return on Capital':
+      inputData = valueCompany(company, market).projections.roic;
       inputData = inputData.slice(0, inputData.length - 1);
       industryAverage = industryAverage['ROIC'];
       break;
-    }
     case 'Effective Tax Rate':
-      inputData = projectTaxRate(company);
+      inputData = projectTaxRate(company, market);
       inputData = inputData.slice(0, inputData.length - 1);
       industryAverage = industryAverage['Tax Rate'];
       break;

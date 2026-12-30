@@ -18,20 +18,22 @@ import {
   calculateValueOfEquity,
   calculateCostOfCapital,
 } from '../utils/financialCalculations';
+import useMarket from '../utils/useMarket';
 
 const CostOfCapitalDetailedOutput = () => {
   const company = useSelector((state) => state.company);
+  const market = useMarket();
 
   const marketValue = calculateValueOfEquity(company);
-  const debtValue = calculateValueOfDebt(company);
+  const debtValue = calculateValueOfDebt(company, market);
   const preferredValue = calculateValueOfPreferred(company);
   const totalCapital = marketValue + debtValue + preferredValue;
 
-  const coe = calculateCostOfEquity(company);
-  const cod = calculateCostOfDebt(company);
+  const coe = calculateCostOfEquity(company, market);
+  const cod = calculateCostOfDebt(company, market);
   const cop = calculateCostOfPreferred(company);
 
-  const coc = calculateCostOfCapital(company);
+  const coc = calculateCostOfCapital(company, market);
 
   return (
     <>

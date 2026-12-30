@@ -17,6 +17,7 @@ import { update } from '../reducers/companyReducer';
 import { Industries } from '../utils/Enums';
 import marketData from '../utils/marketData';
 import { calculateCostOfCapital } from '../utils/financialCalculations';
+import useMarket from '../utils/useMarket';
 
 const textFieldProps = {
   variant: 'outlined',
@@ -176,6 +177,7 @@ const TitleRow = () => {
 const CostOfCapitalAverage = () => {
   const dispatch = useDispatch();
   const company = useSelector((state) => state.company);
+  const market = useMarket();
 
   const handleChange = (key, value) => {
     dispatch(
@@ -220,7 +222,7 @@ const CostOfCapitalAverage = () => {
             Cost of Capital:
           </Typography>
           <Typography variant="body1" sx={{ width: 250 }}>
-            {`${calculateCostOfCapital(company).toFixed(2)}%`}
+            {`${calculateCostOfCapital(company, market).toFixed(2)}%`}
           </Typography>
         </Stack>
         <Box
