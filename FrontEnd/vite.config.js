@@ -5,6 +5,8 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   plugins: [react()],
   base: '/Ginzu-Valuation/',
+  // Emit imported JSON as one string instead of an export per key
+  json: { namedExports: false },
   test: {
     environment: 'jsdom',
     globals: true,

@@ -68,6 +68,18 @@ describe('CompanyInfoPanel', async () => {
       expect(linkAfter).toBeDefined();
     });
   });
+
+  describe('Verify ticker search', () => {
+    test('offers company data for a ticker in the list', async () => {
+      const user = userEvent.setup();
+      const ticker = screen.getAllByRole('textbox')[0];
+
+      await user.clear(ticker);
+      await user.type(ticker, 'AAPL');
+
+      expect(await screen.findByText('Get Company Data')).toBeDefined();
+    });
+  });
 });
 
 describe('Date of valuation', () => {

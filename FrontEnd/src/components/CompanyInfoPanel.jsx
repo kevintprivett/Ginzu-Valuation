@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import {
   Typography,
@@ -20,14 +20,31 @@ import dayjs from 'dayjs';
 
 import { update, updateTicker } from '../reducers/companyReducer';
 import { Industries } from '../utils/Enums';
-import tickerMap from '../utils/ticker';
 import { getTicker } from '../services/apiService';
+
+// The ticker list is large, so it downloads only once there is a ticker to check
+const useTickerList = (needed) => {
+  const [list, setList] = useState({ tickers: null, failed: false });
+
+  useEffect(() => {
+    if (!needed) {
+      return;
+    }
+    import('../utils/ticker.json')
+      .then((module) => setList({ tickers: module.default, failed: false }))
+      .catch(() => setList({ tickers: null, failed: true }));
+  }, [needed]);
+
+  return list;
+};
 
 const CompanyInfoPanel = () => {
   const dispatch = useDispatch();
   const company = useSelector((state) => state.company);
   const [successToastOpen, setSuccessToastOpen] = useState(false);
   const [errorToastOpen, setErrorToastOpen] = useState(false);
+
+  const tickerList = useTickerList(company.ticker !== '');
 
   const textFieldProps = {
     variant: 'outlined',
@@ -77,12 +94,9 @@ const CompanyInfoPanel = () => {
     setErrorToastOpen(false);
   };
 
-  const inTickerMap = (ticker) => {
-    if (Object.hasOwn(tickerMap, ticker.toLowerCase())) {
-      return true;
-    }
-    return false;
-  };
+  const inTickerMap = (ticker) =>
+    tickerList.tickers !== null &&
+    Object.hasOwn(tickerList.tickers, ticker.toLowerCase());
 
   return (
     <Box>
@@ -133,6 +147,11 @@ const CompanyInfoPanel = () => {
             </Link>
           )}
         </Stack>
+        {tickerList.failed && (
+          <Alert severity="error">
+            {"Couldn't load the ticker list. Reload the page to try again."}
+          </Alert>
+        )}
         <Stack
           direction="row"
           spacing={2}
