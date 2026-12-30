@@ -54,7 +54,7 @@ def test_stores_tickers_in_lower_case_and_replaces_old_rows(tmp_path, db):
     assert rows(db) == {'brk-b': 1067983, 'aapl': 320193}
 
 
-@pytest.mark.parametrize('text', ['', '\n', 'aapl\t320193\nmsft\n', 'aapl\tx\n'])
+@pytest.mark.parametrize('text', ['', '\n', 'aapl\t320193\nmsft\n', 'aapl\tx\n', '\t5\n'])
 def test_bad_ticker_list_keeps_the_old_rows(tmp_path, db, text):
     refill(db, ticker_file(tmp_path, 'old\t1\n'))
 

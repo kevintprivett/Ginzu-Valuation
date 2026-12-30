@@ -17,11 +17,10 @@ from dotenv import load_dotenv
 from sec_models import Ticker, QuarterlyYearly, EstimateFlags
 import sec_utils
 import ticker_cik
+from ticker_cik import DB_FILE, TICKER_FILE
 
 REPO_DIR = Path(__file__).resolve().parent.parent
-DB_FILE = REPO_DIR / 'BackEnd' / 'data' / 'ginzu.db'
 COMPANY_FACTS_URL = 'https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip'
-TICKER_FILE = REPO_DIR / 'common' / 'ticker.txt'
 TICKER_INDUSTRY_FILE = REPO_DIR / 'common' / 'ticker_industry_map.json'
 
 logger = logging.getLogger(__name__)
@@ -714,9 +713,7 @@ Returns:
 """
 def refill_ticker_cik():
     try:
-        with closing(
-            sqlite3.connect(f'{DB_FILE.as_uri()}?mode=rw', uri=True)
-        ) as connection:
+        with closing(ticker_cik.connect(DB_FILE)) as connection:
             count = ticker_cik.refill(connection, TICKER_FILE)
     except Exception:
         logger.exception('ticker_cik was not refilled, its old rows are kept')

@@ -175,3 +175,20 @@ def test_command_reports_an_unrecognised_layout(live, capsys):
 
     assert main([str(live)]) == 1
     assert 'table extra' in capsys.readouterr().err
+
+
+def test_last_statement_of_a_migration_needs_no_semicolon(tmp_path, live):
+    migrate(live, migrations_with(tmp_path, '003_more.sql', 'CREATE TABLE more (id)'))
+
+    assert version(live) == 3
+
+
+def test_failed_backup_leaves_no_partial_copy(tmp_path):
+    damaged = tmp_path / 'damaged.db'
+    damaged.write_text('not a database ' * 100)
+    directory = tmp_path / 'backups'
+
+    with pytest.raises(sqlite3.DatabaseError):
+        backup(damaged, directory)
+
+    assert list(directory.iterdir()) == []

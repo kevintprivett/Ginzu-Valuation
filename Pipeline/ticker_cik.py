@@ -31,7 +31,10 @@ def read_tickers(path):
 
         try:
             ticker, cik = line.split('\t')
-            tickers[ticker.strip().lower()] = int(cik)
+            ticker = ticker.strip().lower()
+            if not ticker:
+                raise ValueError('no ticker')
+            tickers[ticker] = int(cik)
         except ValueError:
             raise ValueError(f'{path.name} line {number} is not "ticker<tab>cik"')
 
@@ -60,13 +63,18 @@ def refill(connection, path=TICKER_FILE):
     return len(tickers)
 
 
+def connect(db_path):
+    """Opens the database, but never creates an empty one."""
+    uri = f'{db_path.resolve().as_uri()}?mode=rw'
+    return sqlite3.connect(uri, uri=True, timeout=30)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('database', type=Path, nargs='?', default=DB_FILE)
     args = parser.parse_args()
-    uri = f'{args.database.resolve().as_uri()}?mode=rw'
 
-    with closing(sqlite3.connect(uri, uri=True, timeout=30)) as connection:
+    with closing(connect(args.database)) as connection:
         print(f'ticker_cik now has {refill(connection)} tickers')
 
 

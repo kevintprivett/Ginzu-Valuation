@@ -13,4 +13,4 @@ It creates the database if there is none. A database that has no version is mark
 as version 1 only if its tables match `001_baseline.sql`.
 
 To change the schema, add the next numbered file and leave the old ones as they
-are. Each file runs in one transaction, so don't put `BEGIN` or `COMMIT` in it.
+are. The tests are in `Pipeline/tests/test_migrate.py`. Each file runs in one transaction, so don't put `BEGIN` or `COMMIT` in it.

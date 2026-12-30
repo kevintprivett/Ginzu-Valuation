@@ -81,7 +81,7 @@ def check_baseline(connection, baseline):
 def apply(connection, file, number):
     try:
         connection.executescript(
-            f'BEGIN IMMEDIATE;\n{file.read_text()}\n'
+            f'BEGIN IMMEDIATE;\n{file.read_text()}\n;\n'
             f'PRAGMA user_version = {number};\nCOMMIT;'
         )
 
@@ -140,13 +140,16 @@ def backup(db_path, directory, keep=BACKUPS_KEPT):
     # never create an empty database in place of a missing one
     uri = f'{Path(db_path).resolve().as_uri()}?mode=rw'
 
-    with (
-        closing(sqlite3.connect(uri, uri=True, timeout=BUSY_TIMEOUT)) as source,
-        closing(sqlite3.connect(partial)) as copy
-    ):
-        source.backup(copy)
+    try:
+        with (
+            closing(sqlite3.connect(uri, uri=True, timeout=BUSY_TIMEOUT)) as source,
+            closing(sqlite3.connect(partial)) as copy
+        ):
+            source.backup(copy)
 
-    partial.rename(target)
+        partial.rename(target)
+    finally:
+        partial.unlink(missing_ok=True)
 
     for old in sorted(directory.glob('ginzu-*.db'))[:-keep]:
         old.unlink()
