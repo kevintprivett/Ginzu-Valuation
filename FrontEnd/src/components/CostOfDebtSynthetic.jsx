@@ -4,10 +4,12 @@ import { Typography, Stack, Box, Select, MenuItem } from '@mui/material';
 import { update } from '../reducers/companyReducer';
 import { CodCompanyTypes } from '../utils/Enums';
 import { calculateSyntheticRating } from '../utils/financialCalculations';
+import useMarket from '../utils/useMarket';
 
 const CostOfDebtSynthetic = () => {
   const dispatch = useDispatch();
   const company = useSelector((state) => state.company);
+  const market = useMarket();
 
   const handleChange = (key, value) => {
     dispatch(
@@ -45,7 +47,7 @@ const CostOfDebtSynthetic = () => {
         </Select>
       </Stack>
       <Typography variant="body1">
-        Synthetic Rating: {calculateSyntheticRating(company)}
+        Synthetic Rating: {calculateSyntheticRating(company, market)}
       </Typography>
     </Stack>
   );

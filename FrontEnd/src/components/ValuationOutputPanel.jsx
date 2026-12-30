@@ -12,27 +12,8 @@ import {
   Box,
 } from '@mui/material';
 
-import {
-  projectRevenueGrowthRate,
-  projectRevenue,
-  projectOperatingMargin,
-  projectEbit,
-  projectTaxRate,
-  projectTaxExpense,
-  projectReinvestmentExpense,
-  projectRoic,
-  projectInvestedCapital,
-  projectSalesCap,
-  projectFcff,
-  projectNol,
-  projectCoc,
-  projectDiscountFactor,
-  projectPvFcff,
-  calculateTerminalValue,
-  calculatePvTerminalValue,
-  calculatePvCf,
-  calculateValueOfOptions,
-} from '../utils/financialCalculations';
+import valueCompany from '../utils/valueCompany';
+import useMarket from '../utils/useMarket';
 import LazyPart from './LazyPart';
 
 const ValuationCharts = lazy(() => import('./ValuationCharts'));
@@ -68,75 +49,22 @@ const PopulatedTableRow = ({ data, label, prefix, suffix, wrapper }) => (
 const ValuationOutputPanel = () => {
   const company = useSelector((state) => state.company);
 
-  const projectedRevenueGrowthRate = projectRevenueGrowthRate(company);
-  const projectedRevenue = projectRevenue(company, projectedRevenueGrowthRate);
-  const projectedOperatingMargin = projectOperatingMargin(company);
-  const projectedEbit = projectEbit(
-    company,
-    projectedRevenue,
-    projectedOperatingMargin
-  );
-  const projectedNol = projectNol(company, projectedEbit);
-  const projectedTaxRate = projectTaxRate(company);
-  const projectedTaxExpense = projectTaxExpense(
-    projectedEbit,
-    projectedTaxRate,
-    projectedNol
-  );
-  const projectedReinvestmentExpense = projectReinvestmentExpense(
-    company,
-    projectedRevenueGrowthRate,
-    projectedRevenue,
-    projectedEbit,
-    projectedTaxExpense
-  );
-  const projectedInvestedCapital = projectInvestedCapital(
-    company,
-    projectedReinvestmentExpense
-  );
-  const projectedRoic = projectRoic(
-    company,
-    projectedInvestedCapital,
-    projectedEbit,
-    projectedTaxExpense
-  );
-  const projectedSalesCap = projectSalesCap(company);
-  const projectedFcff = projectFcff(
-    projectedEbit,
-    projectedTaxExpense,
-    projectedReinvestmentExpense
-  );
-  const projectedCoc = projectCoc(company);
-  const projectedDiscountFactor = projectDiscountFactor(projectedCoc);
-  const projectedPvFcff = projectPvFcff(projectedFcff, projectedDiscountFactor);
+  const market = useMarket();
 
-  const terminalValue = calculateTerminalValue(
-    projectedFcff,
-    projectedCoc,
-    projectedRevenueGrowthRate
-  );
-  const pvTerminalValue = calculatePvTerminalValue(
+  const {
+    projections,
     terminalValue,
-    projectedDiscountFactor
-  );
-  const pvCf = calculatePvCf(projectedPvFcff);
-  const sumOfPv = pvTerminalValue + pvCf;
-  const failureProceeds = sumOfPv / 2;
-  const valueOfOperatingAssets =
-    sumOfPv * (1 - company.failureChance / 100) +
-    (failureProceeds * company.failureChance) / 100;
-  const valueOfEquity =
-    valueOfOperatingAssets -
-    company.debt['Q10'] -
-    company.minorityInterests['Q10'] +
-    company.cash['Q10'] +
-    company.nonOperatingAssets['Q10'];
-  const valueOfOptions = calculateValueOfOptions(company);
-  const valueOfEquityCommon = valueOfEquity - valueOfOptions;
-  const valuePerShare =
-    company.shares === 0 ? 0 : valueOfEquityCommon / company.shares;
-  const priceValue =
-    valuePerShare === 0 ? 0 : (company.stockPrice / valuePerShare) * 100;
+    pvTerminalValue,
+    pvCf,
+    sumOfPv,
+    failureProceeds,
+    valueOfOperatingAssets,
+    valueOfEquity,
+    valueOfOptions,
+    valueOfEquityCommon,
+    valuePerShare,
+    priceValue,
+  } = valueCompany(company, market);
 
   const decimalWrapper = (input) => input.toFixed(2);
   const currencyWrapper = (input) =>
@@ -176,105 +104,105 @@ const ValuationOutputPanel = () => {
           </TableHead>
           <TableBody>
             <PopulatedTableRow
-              data={projectedRevenueGrowthRate}
+              data={projections.revenueGrowthRate}
               label="Revenue Growth Rate"
               prefix=""
               suffix="%"
               wrapper={decimalWrapper}
             />
             <PopulatedTableRow
-              data={projectedRevenue}
+              data={projections.revenue}
               label="Revenues"
               prefix="$"
               suffix="MM"
               wrapper={currencyWrapper}
             />
             <PopulatedTableRow
-              data={projectedOperatingMargin}
+              data={projections.operatingMargin}
               label="EBIT Margin"
               prefix=""
               suffix="%"
               wrapper={decimalWrapper}
             />
             <PopulatedTableRow
-              data={projectedEbit}
+              data={projections.ebit}
               label="EBIT"
               prefix="$"
               suffix="MM"
               wrapper={currencyWrapper}
             />
             <PopulatedTableRow
-              data={projectedTaxRate}
+              data={projections.taxRate}
               label="Tax Rate"
               prefix=""
               suffix="%"
               wrapper={decimalWrapper}
             />
             <PopulatedTableRow
-              data={projectedTaxExpense}
+              data={projections.taxExpense}
               label="Tax Expense"
               prefix="$"
               suffix="MM"
               wrapper={currencyWrapper}
             />
             <PopulatedTableRow
-              data={projectedReinvestmentExpense}
+              data={projections.reinvestmentExpense}
               label="Reinvestment Expense"
               prefix="$"
               suffix="MM"
               wrapper={currencyWrapper}
             />
             <PopulatedTableRow
-              data={projectedFcff}
+              data={projections.fcff}
               label="FCFF"
               prefix="$"
               suffix="MM"
               wrapper={currencyWrapper}
             />
             <PopulatedTableRow
-              data={projectedNol}
+              data={projections.nol}
               label="NOL"
               prefix="$"
               suffix="MM"
               wrapper={currencyWrapper}
             />
             <PopulatedTableRow
-              data={projectedCoc}
+              data={projections.coc}
               label="Cost of Capital"
               prefix=""
               suffix="%"
               wrapper={decimalWrapper}
             />
             <PopulatedTableRow
-              data={projectedDiscountFactor}
+              data={projections.discountFactor}
               label="Cumulated Discount Factor"
               prefix=""
               suffix="%"
               wrapper={decimalWrapper}
             />
             <PopulatedTableRow
-              data={projectedPvFcff}
+              data={projections.pvFcff}
               label="PV(FCFF)"
               prefix="$"
               suffix="MM"
               wrapper={currencyWrapper}
             />
             <PopulatedTableRow
-              data={projectedSalesCap}
+              data={projections.salesCap}
               label="Sales to Capital"
               prefix=""
               suffix=""
               wrapper={decimalWrapper}
             />
             <PopulatedTableRow
-              data={projectedInvestedCapital}
+              data={projections.investedCapital}
               label="Invested Capital"
               prefix="$"
               suffix="MM"
               wrapper={currencyWrapper}
             />
             <PopulatedTableRow
-              data={projectedRoic}
+              data={projections.roic}
               label="ROIC"
               prefix=""
               suffix="%"
@@ -373,9 +301,9 @@ const ValuationOutputPanel = () => {
               cash={company.cash['Q10']}
               valueOfOptions={valueOfOptions}
               valueOfEquityCommon={valueOfEquityCommon}
-              projectedRevenue={projectedRevenue}
-              projectedEbit={projectedEbit}
-              projectedFcff={projectedFcff}
+              projectedRevenue={projections.revenue}
+              projectedEbit={projections.ebit}
+              projectedFcff={projections.fcff}
             />
           </LazyPart>
         </Stack>

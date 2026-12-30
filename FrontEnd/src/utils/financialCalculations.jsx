@@ -7,14 +7,15 @@ import {
   ErpApproaches,
   isYes,
 } from './Enums';
-import marketData from './marketData';
-import { rfrApi } from '../services/apiService';
 
 /*
  * NOTE:
  * All numbers are in millions, except for percentages.
  * Percentages will be handled as displayed, as if a ratio * 100 (10% would
  * stored as 10)
+ *
+ * Functions that read market data take it as their second argument: what's in
+ * marketData.json plus riskFreeRate, the current risk-free rate
  */
 
 /*
@@ -70,7 +71,7 @@ export const calculateWeight = (index, array, property = null) => {
  * as well as to determine the cost of each component to arrive at a total
  * cost of capital.
  */
-export const calculateCostOfCapital = (company) => {
+export const calculateCostOfCapital = (company, market) => {
   const approach = company.cocApproach;
   const direct = company.cocDirect;
   const businesses = company.businesses;
@@ -82,14 +83,14 @@ export const calculateCostOfCapital = (company) => {
   if (approach === CocApproaches.AVERAGE) {
     // sum(cost of capital * EV) / total EV
     const cocxEv = businesses.reduce((acc, cur) => {
-      const coc = marketData.industries[cur.business]['Cost of Capital'];
-      const ev = marketData.industries[cur.business]['EV/Sales'] * cur.revenue;
+      const coc = market.industries[cur.business]['Cost of Capital'];
+      const ev = market.industries[cur.business]['EV/Sales'] * cur.revenue;
       return acc + coc * ev;
     }, 0);
 
     const totalEv = businesses.reduce(
       (acc, cur) =>
-        acc + marketData.industries[cur.business]['EV/Sales'] * cur.revenue,
+        acc + market.industries[cur.business]['EV/Sales'] * cur.revenue,
       0
     );
 
@@ -100,12 +101,12 @@ export const calculateCostOfCapital = (company) => {
   }
 
   const equityValue = calculateValueOfEquity(company);
-  const debtValue = calculateValueOfDebt(company);
+  const debtValue = calculateValueOfDebt(company, market);
   const preferredValue = calculateValueOfPreferred(company);
   const totalCapital = equityValue + debtValue + preferredValue;
 
-  const coe = calculateCostOfEquity(company);
-  const cod = calculateCostOfDebt(company);
+  const coe = calculateCostOfEquity(company, market);
+  const cod = calculateCostOfDebt(company, market);
   const cop = calculateCostOfPreferred(company);
 
   const coc =
@@ -127,9 +128,9 @@ export const calculateCostOfCapital = (company) => {
  *
  * Returns cost of capital (number) as if with a percentage symbol (12.34% as 12.34)
  */
-export const calculateCostOfCapitalLong = (company) => {
+export const calculateCostOfCapitalLong = (company, market) => {
   const cocOverride = company.overrides.cocLong;
-  const rfrLong = calculateRiskFreeRateLong(company);
+  const rfrLong = calculateRiskFreeRateLong(company, market);
   return cocOverride ? company.cocLong : rfrLong + 4.5;
 };
 
@@ -138,14 +139,14 @@ export const calculateCostOfCapitalLong = (company) => {
  *
  * Takes as input the company object (object). Passes this object to helper
  * functions in order to calculate the leveredBeta and erp for the company.
- * Uses the risk-free rate from marketData.
+ * Uses the risk-free rate from the market data.
  *
  * Returns cost of equity (number) as if with a percentage symbol (12.34% as 12.34)
  */
-export const calculateCostOfEquity = (company) => {
-  const rfr = calculateRiskFreeRateLong(company);
-  const leveredBeta = calculateLeveredBeta(company);
-  const erp = calculateErp(company);
+export const calculateCostOfEquity = (company, market) => {
+  const rfr = calculateRiskFreeRateLong(company, market);
+  const leveredBeta = calculateLeveredBeta(company, market);
+  const erp = calculateErp(company, market);
 
   return rfr + leveredBeta * erp;
 };
@@ -162,9 +163,9 @@ export const calculateCostOfEquity = (company) => {
  * Provides the cost of debt (number) as if with a percentage symbol (12.34% as
  * 12.34)
  */
-export const calculateCostOfDebt = (company) => {
+export const calculateCostOfDebt = (company, market) => {
   const taxRate = company.taxRateMarginal / 100;
-  const preTaxCod = calculatePreTaxCostOfDebt(company) / 100;
+  const preTaxCod = calculatePreTaxCostOfDebt(company, market) / 100;
 
   return preTaxCod * (1 - taxRate) * 100;
 };
@@ -183,23 +184,23 @@ export const calculateCostOfDebt = (company) => {
  * Provides the cost of debt (number) as if with a percentage symbol (12.34% as
  * 12.34)
  */
-const calculatePreTaxCostOfDebt = (company) => {
+const calculatePreTaxCostOfDebt = (company, market) => {
   const codApproach = company.codApproach;
   const codDirect = company.codDirect / 100;
   const debtRating = company.debtRating;
-  const rfr = calculateRiskFreeRateLong(company) / 100;
+  const rfr = calculateRiskFreeRateLong(company, market) / 100;
 
   if (codApproach === CodApproaches.DIRECT) {
     return codDirect * 100;
   }
 
   if (codApproach === CodApproaches.SYNTHETIC) {
-    const synthRating = calculateSyntheticRating(company);
+    const synthRating = calculateSyntheticRating(company, market);
 
-    return (rfr + marketData.credit_ratings[synthRating]['Spread'] / 100) * 100;
+    return (rfr + market.credit_ratings[synthRating]['Spread'] / 100) * 100;
   }
 
-  return (rfr + marketData.credit_ratings[debtRating]['Spread'] / 100) * 100;
+  return (rfr + market.credit_ratings[debtRating]['Spread'] / 100) * 100;
 };
 
 /*
@@ -231,11 +232,11 @@ export const calculateCostOfPreferred = (company) => {
  *
  * Returns the value of debt (number) in millions.
  */
-export const calculateValueOfDebt = (company) => {
+export const calculateValueOfDebt = (company, market) => {
   const interestExpense = company.interestExpense['Q10'];
   const averageMaturity = company.debtMaturity;
   const bookDebt = company.debt['Q10'];
-  const cod = calculatePreTaxCostOfDebt(company) / 100;
+  const cod = calculatePreTaxCostOfDebt(company, market) / 100;
 
   const result =
     (interestExpense * (1 - (1 + cod) ** -averageMaturity)) / cod +
@@ -281,7 +282,7 @@ export const calculateValueOfPreferred = (company) => {
  *
  * Returns the unlevered beta (number).
  */
-export const calculateUnleveredBeta = (company) => {
+export const calculateUnleveredBeta = (company, market) => {
   const approach = company.betaApproach;
   const direct = company.betaDirect;
   const industry = company.industry;
@@ -292,18 +293,18 @@ export const calculateUnleveredBeta = (company) => {
   }
 
   if (approach === BetaApproaches.SINGLE) {
-    return marketData.industries[industry]['Beta'];
+    return market.industries[industry]['Beta'];
   }
 
   const betaxEv = businesses.reduce((acc, cur) => {
-    const beta = marketData.industries[cur.business]['Beta'];
-    const ev = marketData.industries[cur.business]['EV/Sales'] * cur.revenue;
+    const beta = market.industries[cur.business]['Beta'];
+    const ev = market.industries[cur.business]['EV/Sales'] * cur.revenue;
     return acc + beta * ev;
   }, 0);
 
   const totalEv = businesses.reduce(
     (acc, cur) =>
-      acc + marketData.industries[cur.business]['EV/Sales'] * cur.revenue,
+      acc + market.industries[cur.business]['EV/Sales'] * cur.revenue,
     0
   );
 
@@ -324,7 +325,7 @@ export const calculateUnleveredBeta = (company) => {
  *
  * Returns the levered beta (number).
  */
-const calculateLeveredBeta = (company) => {
+const calculateLeveredBeta = (company, market) => {
   const approach = company.betaApproach;
   const direct = company.betaDirect;
 
@@ -332,9 +333,9 @@ const calculateLeveredBeta = (company) => {
     return direct;
   }
 
-  const unleveredBeta = calculateUnleveredBeta(company);
+  const unleveredBeta = calculateUnleveredBeta(company, market);
   const taxRate = company.taxRateMarginal / 100;
-  const valueOfDebt = calculateValueOfDebt(company);
+  const valueOfDebt = calculateValueOfDebt(company, market);
   const valueOfEquity = calculateValueOfEquity(company);
 
   const result =
@@ -359,7 +360,7 @@ const calculateLeveredBeta = (company) => {
  * Returns the Equity Risk Premium (number) as if with a percentage symbol
  * (12.34% as 12.34).
  */
-export const calculateErp = (company) => {
+export const calculateErp = (company, market) => {
   const erpApproach = company.erpApproach;
   const erpDirect = company.erpDirect;
   const countries = company.countries;
@@ -370,7 +371,7 @@ export const calculateErp = (company) => {
   }
 
   if (erpApproach === ErpApproaches.COUNTRY) {
-    return marketData.countries['United States']['ERP'];
+    return market.countries['United States']['ERP'];
   }
 
   if (erpApproach === ErpApproaches.COUNTRIES) {
@@ -379,7 +380,7 @@ export const calculateErp = (company) => {
     const result = countries.reduce(
       (acc, cur) =>
         acc +
-        (cur.revenue / totalRevenue) * marketData.countries[cur.country]['ERP'],
+        (cur.revenue / totalRevenue) * market.countries[cur.country]['ERP'],
       0
     );
 
@@ -394,8 +395,7 @@ export const calculateErp = (company) => {
 
   const result = regions.reduce(
     (acc, cur) =>
-      acc +
-      (cur.revenue / totalRevenue) * marketData.regions[cur.region]['ERP'],
+      acc + (cur.revenue / totalRevenue) * market.regions[cur.region]['ERP'],
     0
   );
 
@@ -416,7 +416,7 @@ export const calculateErp = (company) => {
  *
  * Returns the synthetic rating (string).
  */
-export const calculateSyntheticRating = (company) => {
+export const calculateSyntheticRating = (company, market) => {
   const interestCoverage = calculateInterestCoverage(company);
 
   let suffix = '';
@@ -426,9 +426,9 @@ export const calculateSyntheticRating = (company) => {
     suffix = 'risk';
   }
 
-  for (const rating of Object.keys(marketData.credit_ratings)) {
-    const gt = marketData.credit_ratings[rating][`gt_${suffix}`];
-    const lt = marketData.credit_ratings[rating][`lt_${suffix}`];
+  for (const rating of Object.keys(market.credit_ratings)) {
+    const gt = market.credit_ratings[rating][`gt_${suffix}`];
+    const lt = market.credit_ratings[rating][`lt_${suffix}`];
 
     if (interestCoverage > gt && interestCoverage <= lt) {
       return rating;
@@ -491,8 +491,8 @@ export const calculateRevenueGrowthRate = (company) => {
  * Returns the long term revenue growth rate (number) as a percentage (12.34%
  * as 12.34)
  */
-export const calculateLongRevenueGrowthRate = (company) => {
-  const rfr = calculateRiskFreeRateLong(company);
+export const calculateLongRevenueGrowthRate = (company, market) => {
+  const rfr = calculateRiskFreeRateLong(company, market);
   return company.overrides.revenueGrowth ? company.revenueGrowth.long : rfr;
 };
 
@@ -604,9 +604,9 @@ export const calculateReturnOnCapital = (company) => {
  *
  * Returns return of capital (number) as if with a percentage symbol (12.34% as 12.34)
  */
-export const calculateReturnOnCapitalLong = (company) => {
+export const calculateReturnOnCapitalLong = (company, market) => {
   const rocOverride = company.overrides.rocLong;
-  const rfrLong = calculateRiskFreeRateLong(company);
+  const rfrLong = calculateRiskFreeRateLong(company, market);
   return rocOverride ? company.rocLong : rfrLong + 4.5;
 };
 
@@ -660,14 +660,13 @@ const calculateEbitRdEffect = (company) => {
 /*
  * Calculates the long term risk free rate.
  *
- * Accepts company object as input
+ * Accepts the company object and the market data as input
  *
  * Returns risk free rate (number) as if with a percentage symbol (12.34% as 12.34)
  */
-export const calculateRiskFreeRateLong = (company) => {
+export const calculateRiskFreeRateLong = (company, market) => {
   const rfrOverride = company.overrides.rfrLong;
-  const { data: rfr } = rfrApi.endpoints.getRfr.useQuery();
-  return rfrOverride ? company.rfrLong : rfr;
+  return rfrOverride ? company.rfrLong : market.riskFreeRate;
 };
 
 /*
@@ -680,11 +679,11 @@ export const calculateRiskFreeRateLong = (company) => {
  * Returns an array (number[]) of projected annual revenue growth rates (as a
  * percentage, 10.5% as 10.5).
  */
-export const projectRevenueGrowthRate = (company) => {
+export const projectRevenueGrowthRate = (company, market) => {
   const baseRevGrowth = calculateRevenueGrowthRate(company);
   const nextRevGrowth = company.revenueGrowth.next;
   const midRevGrowth = company.revenueGrowth.mid;
-  const longRevGrowth = calculateLongRevenueGrowthRate(company);
+  const longRevGrowth = calculateLongRevenueGrowthRate(company, market);
 
   return [
     baseRevGrowth,
@@ -787,12 +786,12 @@ export const projectEbit = (
  * Returns an array (number[]) of projected effective tax rates (as a
  * percentage, e.g., 25.0).
  */
-export const projectTaxRate = (company) => {
+export const projectTaxRate = (company, market) => {
   const taxRateEffective = company.taxRateEffective;
   const taxRateOverride = company.overrides.taxRateEffectiveLong;
   const taxRateLong = taxRateOverride
     ? company.taxRateEffectiveLong
-    : marketData.taxRate;
+    : market.taxRate;
 
   return [
     taxRateEffective,
@@ -845,7 +844,7 @@ export const projectTaxExpense = (
 /*
  * Projects the annual Reinvestment Expense over the next 10 years.
  *
- * Accepts the company object (object), in order to determine the override
+ * Accepts the company object (object) and the market data, in order to determine the override
  * selections for cocLong and rfrLong. Also accepts projectedRevenueGrowthRate
  * (number[]),  projectedRevenue (number[]), projectedEbit (number[]), and
  * projectedTaxExpense (number[]) as input.
@@ -855,13 +854,14 @@ export const projectTaxExpense = (
  */
 export const projectReinvestmentExpense = (
   company,
+  market,
   projectedRevenueGrowthRate,
   projectedRevenue,
   projectedEbit,
   projectedTaxExpense
 ) => {
   const projectedSalesCap = projectSalesCap(company);
-  const rocLong = calculateReturnOnCapitalLong(company);
+  const rocLong = calculateReturnOnCapitalLong(company, market);
 
   const result = [NaN];
 
@@ -908,7 +908,7 @@ export const projectInvestedCapital = (
 /*
  * Projects the annual Return on Invested Capital (ROIC) over the next 10 years.
  *
- * Accepts the company object (object), and accesses the overrides and long term
+ * Accepts the company object (object) and the market data, and accesses the overrides and long term
  * projections for risk free rate and cost of capital. Also accepts
  * projectedInvestedCapital (number[]), projectedEbit (number[]), and
  * projectedTaxExpenses (number[]) as input.
@@ -918,11 +918,12 @@ export const projectInvestedCapital = (
  */
 export const projectRoic = (
   company,
+  market,
   projectedInvestedCapital,
   projectedEbit,
   projectedTaxExpenses
 ) => {
-  const rocLong = calculateReturnOnCapitalLong(company);
+  const rocLong = calculateReturnOnCapitalLong(company, market);
 
   let firstResult =
     ((projectedEbit[0] - projectedTaxExpenses[0]) /
@@ -1033,9 +1034,9 @@ export const projectNol = (company, projectedEbit) => {
  * Returns an array (number[]) of projected annual Cost of Capital (as a
  * percentage, e.g., 8.5% as 8.5).
  */
-export const projectCoc = (company) => {
-  const coc = calculateCostOfCapital(company);
-  const cocLong = calculateCostOfCapitalLong(company);
+export const projectCoc = (company, market) => {
+  const coc = calculateCostOfCapital(company, market);
+  const cocLong = calculateCostOfCapitalLong(company, market);
 
   return [
     NaN,
@@ -1156,10 +1157,7 @@ export const calculatePvCf = (projectedPvFcff) => {
  *
  * Returns the Value of Options (number) in millions.
  */
-export const calculateValueOfOptions = (
-  company,
-  rfr = calculateRiskFreeRateLong(company) / 100
-) => {
+export const calculateValueOfOptions = (company, market) => {
   if (!isYes(company.hasOptions)) {
     return 0.0;
   }
@@ -1173,6 +1171,7 @@ export const calculateValueOfOptions = (
   // sig
   const iv = company.impliedVol / 100;
   // r := rfr
+  const rfr = calculateRiskFreeRateLong(company, market) / 100;
 
   // d1 = (ln(S/X) + (r + sig^2/2) * T) / (sig * sqrt(T))
   const d1 =
