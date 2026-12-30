@@ -7,7 +7,6 @@ const blank = {
   valuationDate: '2026-01-07',
 };
 
-// eslint-disable-next-line no-unused-vars
 const { _persist, ...google } = goog;
 
 const manufacturer = {
