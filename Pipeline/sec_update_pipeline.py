@@ -6,6 +6,7 @@ import sys
 import sqlite3
 import io
 import zipfile
+from contextlib import closing
 from datetime import date, timedelta
 from pathlib import Path
 import argparse
@@ -15,6 +16,7 @@ from dotenv import load_dotenv
 
 from sec_models import Ticker, QuarterlyYearly, EstimateFlags
 import sec_utils
+import ticker_cik
 
 REPO_DIR = Path(__file__).resolve().parent.parent
 DB_FILE = REPO_DIR / 'BackEnd' / 'data' / 'ginzu.db'
@@ -704,6 +706,26 @@ def remove_unpublished(published, old_ciks, cursor):
     logger.info("Removed: %s", len(removed))
 
 """
+Refills ticker_cik. A failure is logged and doesn't stop the company data from
+being updated.
+
+Returns:
+    bool: whether it was refilled
+"""
+def refill_ticker_cik():
+    try:
+        with closing(
+            sqlite3.connect(f'{DB_FILE.as_uri()}?mode=rw', uri=True)
+        ) as connection:
+            count = ticker_cik.refill(connection, TICKER_FILE)
+    except Exception:
+        logger.exception('ticker_cik was not refilled, its old rows are kept')
+        return False
+
+    logger.info("ticker_cik refilled: %s", count)
+    return True
+
+"""
 ETL Pipeline to process full sec data daily and update sqlite db with latest financial info.
 
 Pipeline will
@@ -734,6 +756,9 @@ def main():
             logging.StreamHandler(sys.stdout)
         ]
     )
+
+    # before the download, so that an edited ticker list doesn't depend on it
+    refilled = refill_ticker_cik()
 
     try:
         # SEC is freely available, requires a User-Agent header to declare who
@@ -776,6 +801,9 @@ def main():
         f.write(f"Date: {date.today().strftime("%Y-%m-%d")}\n")
         f.write(f"Successes: {successes}\n")
         f.write(f"Errors: {len(errors)}\n")
+
+    if not refilled:
+        sys.exit(1)
     
 if __name__ == "__main__":
     main()

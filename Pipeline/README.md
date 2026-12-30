@@ -20,6 +20,18 @@ Always test these to ensure that proper permissions are set for your scripts.
 
 Also ensure that the shell scripts are using the correct directory location.
 
+### Ticker list
+
+The SEC job copies `common/ticker.txt` into the database's `ticker_cik` table on
+each run, so an edit to the list reaches that table at the next run. To copy it
+without waiting:
+
+```bash
+python3 ticker_cik.py
+```
+
+The database's tables must exist first: see [db](../db/README.md).
+
 ### Tests
 
 The tests run the SEC pipeline on real SEC responses saved in `tests/fixtures`, so
